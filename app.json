@@ -10,7 +10,17 @@
     ],
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "app.budgy.trackerbc7ff3ad"
-    }
+      "bundleIdentifier": "app.budgy.trackerbc7ff3ad",
+      "icon": {
+        "light": "./assets/Budgy-Icon.png",
+        "dark": "./assets/Budgy-Icon-Dark.png"
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "7da57b85-0352-4b1a-b568-66e4a657e396"
+      }
+    },
+    "owner": "arejun"
   }
 }

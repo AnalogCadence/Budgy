@@ -1,0 +1,41 @@
+name: Budgy unsigned iPhone IPA
+jobs:
+  package-iphone:
+    name: Compile Budgy for a physical iPhone
+    runs_on: macos-medium
+    image: sdk-56
+    steps:
+      - uses: eas/checkout
+      - uses: eas/install_node_modules
+      - name: Generate the iOS project
+        run: |
+          set -euo pipefail
+          npx expo prebuild --platform ios --no-install
+          icons=$(find ios -path '*/AppIcon.appiconset/Contents.json' -print -quit)
+          test -n "$icons"
+          jq -e '(.images | any(.filename and ((.appearances // []) | length == 0))) and (.images | any(.filename and any(.appearances[]?; .appearance == "luminosity" and .value == "dark")))' "$icons"
+          echo "Verified standard and Dark iOS icon entries"
+          pod install --project-directory=ios
+      - name: Compile and verify the unsigned device build
+        run: |
+          set -euo pipefail
+          build_dir="$(mktemp -d)"
+          xcodebuild -workspace ios/Budgy.xcworkspace -scheme Budgy -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= COMPILER_INDEX_STORE_ENABLE=NO build > "$build_dir/xcodebuild.log" 2>&1 || { tail -n 160 "$build_dir/xcodebuild.log"; exit 1; }
+          app="$build_dir/Build/Products/Release-iphoneos/Budgy.app"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
+          test -s "$app/main.jsbundle"
+          test ! -e "$app/embedded.mobileprovision"
+          xcrun lipo "$app/$executable" -verify_arch arm64
+          xcrun vtool -show-build "$app/$executable" | tee "$build_dir/platform.txt"
+          grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' "$build_dir/platform.txt"
+          mkdir -p dist "$build_dir/Payload"
+          cp -R "$app" "$build_dir/Payload/"
+          artifact="$PWD/dist/Budgy-unsigned-dark-icon.ipa"
+          (cd "$build_dir" && zip -qry "$artifact" Payload)
+          unzip -tq "$artifact"
+          shasum -a 256 "$artifact"
+      - uses: eas/upload_artifact
+        with:
+          type: other
+          name: Budgy-dark-icon-iPhone-IPA
+          path: dist/Budgy-unsigned-dark-icon.ipa
