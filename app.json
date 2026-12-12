@@ -2,7 +2,7 @@
   "expo": {
     "name": "Budgy",
     "slug": "budgy",
-    "version": "0.10.1",
+    "version": "0.10.2",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "platforms": [
@@ -15,13 +15,15 @@
         "light": "./assets/Budgy-Icon.png",
         "dark": "./assets/Budgy-Icon-Dark.png"
       },
-      "buildNumber": "3"
+      "buildNumber": "4",
+      "userInterfaceStyle": "dark"
     },
     "extra": {
       "eas": {
         "projectId": "7da57b85-0352-4b1a-b568-66e4a657e396"
       }
     },
-    "owner": "arejun"
+    "owner": "arejun",
+    "backgroundColor": "#0a1018"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "budgy",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
     "start": "expo start"
@@ -9,6 +9,7 @@
     "@react-native-async-storage/async-storage": "^2.2.0",
     "expo": "^56.0.24",
     "expo-blur": "~56.0.4",
+    "expo-glass-effect": "~56.0.4",
     "expo-linear-gradient": "~56.0.4",
     "prettier": "^3.10.2",
     "react": "^19.2.3",

@@ -12,10 +12,16 @@ import {
   KeyboardAvoidingView,
   StyleSheet,
   AppState,
+  Appearance,
   FlatList,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
+import {
+  GlassView,
+  isGlassEffectAPIAvailable,
+  isLiquidGlassAvailable,
+} from "expo-glass-effect";
 import Storage from "@react-native-async-storage/async-storage";
 import config from "./app.json";
 
@@ -103,20 +109,54 @@ function Label({ children, size = 16, color = "white", style, numberOfLines }) {
     </Text>
   );
 }
+const nativeGlass = isGlassEffectAPIAvailable() && isLiquidGlassAvailable();
+function GlassSurface({ radius, active = false, native = true }) {
+  const style = [StyleSheet.absoluteFillObject, { borderRadius: radius }];
+  return (
+    <View
+      pointerEvents="none"
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[style, s.surfaceClip]}
+    >
+      {nativeGlass && native ? (
+        <GlassView
+          colorScheme="dark"
+          glassEffectStyle="regular"
+          tintColor={active ? "#174039a6" : "#1721319c"}
+          style={style}
+        />
+      ) : (
+        <LinearGradient
+          colors={
+            active
+              ? ["#284d46", "#172d31", "#102025"]
+              : ["#263447", "#151e2b", "#101722"]
+          }
+          locations={[0, 0.5, 1]}
+          style={style}
+        />
+      )}
+      <LinearGradient
+        colors={[active ? "#a9ffe231" : "#eff8ff29", "#ffffff00", "#00000028"]}
+        style={style}
+      />
+      <View style={[style, s.specular, active && s.activeSpecular]} />
+    </View>
+  );
+}
 function Button({ title, onPress, active = false, label, style }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label || title}
+      accessibilityState={active ? { selected: true } : undefined}
       onPress={onPress}
-      style={({ pressed }) => [
-        s.button,
-        active && { backgroundColor: mint },
-        style,
-        pressed && { opacity: 0.65 },
-      ]}
+      style={({ pressed }) => [s.button, style, pressed && s.pressed]}
     >
-      <Label color={active ? "#082521" : "white"}>{title}</Label>
+      <GlassSurface radius={26} active={active} />
+      <Label color={active ? mint : "#f4f7fc"}>{title}</Label>
     </Pressable>
   );
 }
@@ -161,6 +201,7 @@ export default function App() {
     }
   }
   useEffect(() => {
+    Appearance.setColorScheme("dark");
     load();
     const refresh = () => setToday(new Date());
     const timer = setInterval(refresh, 30000),
@@ -315,7 +356,7 @@ export default function App() {
   return (
     <LinearGradient
       style={{ flex: 1 }}
-      colors={["#163c44", "#10172c", "#080b14"]}
+      colors={["#111c26", "#090f17", "#05080e"]}
     >
       <StatusBar barStyle="light-content" />
       <View
@@ -326,7 +367,7 @@ export default function App() {
           width: 240,
           height: 240,
           borderRadius: 130,
-          backgroundColor: "#746cff44",
+          backgroundColor: "#547c9e24",
         }}
       />
       <SafeAreaView style={{ flex: 1 }}>
@@ -527,6 +568,8 @@ export default function App() {
             keyExtractor={(r) => r.id}
             ListHeaderComponent={
               <TextInput
+                keyboardAppearance="dark"
+                selectionColor={mint}
                 accessibilityLabel="Search expenses"
                 style={s.input}
                 placeholder="Search expenses"
@@ -602,6 +645,7 @@ export default function App() {
           </ScrollView>
         )}
         <View style={s.tabBar}>
+          <GlassSurface radius={28} />
           {tabs.map(([name, icon]) => (
             <Pressable
               key={name}
@@ -609,8 +653,11 @@ export default function App() {
               accessibilityLabel={name}
               accessibilityState={{ selected: tab === name }}
               onPress={() => setTab(name)}
-              style={[s.tab, tab === name && s.selectedTab]}
+              style={({ pressed }) => [s.tab, pressed && s.pressed]}
             >
+              {tab === name && (
+                <GlassSurface radius={21} active native={false} />
+              )}
               <Label size={21} color={tab === name ? mint : muted}>
                 {icon}
               </Label>
@@ -753,6 +800,8 @@ export default function App() {
             ) : draft?.account ? (
               <>
                 <TextInput
+                  keyboardAppearance="dark"
+                  selectionColor={mint}
                   accessibilityLabel="Account name"
                   style={s.input}
                   placeholder="Account name"
@@ -780,6 +829,8 @@ export default function App() {
                     : "Starting cash balance"}
                 </Label>
                 <TextInput
+                  keyboardAppearance="dark"
+                  selectionColor={mint}
                   accessibilityLabel={
                     draft.type === credit
                       ? "Starting amount owed"
@@ -811,6 +862,8 @@ export default function App() {
                     {draft.day} · {code}
                   </Label>
                   <TextInput
+                    keyboardAppearance="dark"
+                    selectionColor={mint}
                     autoFocus
                     accessibilityLabel="Amount"
                     keyboardType="decimal-pad"
@@ -831,6 +884,8 @@ export default function App() {
                     ))}
                   </View>
                   <TextInput
+                    keyboardAppearance="dark"
+                    selectionColor={mint}
                     style={s.input}
                     placeholder="Note (optional)"
                     placeholderTextColor={muted}
@@ -896,18 +951,21 @@ export default function App() {
   );
 }
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#101624" },
+  page: { flex: 1, backgroundColor: "#0a1018" },
   body: { flex: 1 },
   header: { paddingHorizontal: 19, paddingTop: 8, paddingBottom: 2 },
   tabBar: {
     flexDirection: "row",
     marginHorizontal: 15,
-    padding: 5,
+    padding: 6,
     gap: 4,
-    borderRadius: 24,
-    backgroundColor: "#19273a",
-    borderWidth: 1,
-    borderColor: "#ffffff22",
+    marginTop: 5,
+    marginBottom: 4,
+    borderRadius: 28,
+    shadowColor: "#000000",
+    shadowOpacity: 0.42,
+    shadowRadius: 15,
+    shadowOffset: { width: 0, height: 7 },
   },
   tab: {
     flex: 1,
@@ -915,9 +973,17 @@ const s = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     gap: 1,
-    borderRadius: 19,
+    borderRadius: 21,
   },
-  selectedTab: { backgroundColor: "#76ffda20" },
+  pressed: { transform: [{ scale: 0.97 }] },
+  surfaceClip: { overflow: "hidden" },
+  specular: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#dcecff46",
+    borderTopColor: "#ebf5ff72",
+    borderBottomColor: "#83a1bd38",
+  },
+  activeSpecular: { borderColor: "#9bffe04a", borderTopColor: "#bbffea72" },
   dot: { width: 10, height: 10, borderRadius: 5 },
   expenseRow: { paddingVertical: 6 },
   track: {
@@ -936,7 +1002,6 @@ const s = StyleSheet.create({
   },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
   button: {
-    backgroundColor: "#ffffff14",
     paddingHorizontal: 15,
     minHeight: 44,
     minWidth: 44,
@@ -960,7 +1025,9 @@ const s = StyleSheet.create({
   },
   input: {
     color: "white",
-    backgroundColor: "#ffffff12",
+    backgroundColor: "#111b27",
+    borderWidth: 1,
+    borderColor: "#52678251",
     borderRadius: 18,
     padding: 16,
     fontSize: 18,
