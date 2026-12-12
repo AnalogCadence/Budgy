@@ -1,0 +1,112 @@
+name: Budgy unsigned iPhone release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions: {}
+
+concurrency:
+  group: budgy-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.repository.private == true
+    runs-on: macos-26
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepare the native iPhone project
+        env:
+          VERSION_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          node -e 'const fs = require("node:fs"); const p = "app.json"; const c = JSON.parse(fs.readFileSync(p)); c.expo.version = process.env.VERSION_TAG.slice(1); fs.writeFileSync(p, JSON.stringify(c, null, 2) + "\n");'
+          npm ci --no-audit --no-fund
+          npx expo prebuild --platform ios --no-install
+          icons=$(find ios -path '*/AppIcon.appiconset/Contents.json' -print -quit)
+          test -n "$icons"
+          jq -e '(.images | any(.filename and ((.appearances // []) | length == 0))) and (.images | any(.filename and any(.appearances[]?; .appearance == "luminosity" and .value == "dark")))' "$icons"
+          pod install --project-directory=ios
+      - name: Compile and verify the unsigned IPA
+        env:
+          VERSION_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          build_dir="$RUNNER_TEMP/budgy-build"
+          if ! xcodebuild -workspace ios/Budgy.xcworkspace -scheme Budgy \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY= COMPILER_INDEX_STORE_ENABLE=NO build > "$RUNNER_TEMP/budgy-xcode.log" 2>&1; then
+            tail -180 "$RUNNER_TEMP/budgy-xcode.log"
+            exit 1
+          fi
+          app="$build_dir/Build/Products/Release-iphoneos/Budgy.app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "${VERSION_TAG#v}"
+          test -s "$app/main.jsbundle"
+          test -s "$app/Assets.car"
+          test ! -e "$app/embedded.mobileprovision"
+          xcrun lipo "$app/$executable" -verify_arch arm64
+          xcrun vtool -show-build "$app/$executable" > "$RUNNER_TEMP/budgy-platform.txt"
+          grep -Eq 'platform[[:space:]]+IOS[[:space:]]*$' "$RUNNER_TEMP/budgy-platform.txt"
+          stage="$RUNNER_TEMP/budgy-stage"
+          mkdir -p "$stage/Payload" dist
+          cp -R "$app" "$stage/Payload/"
+          ipa="$PWD/dist/Budgy-${VERSION_TAG#v}-unsigned.ipa"
+          (cd "$stage" && zip -qry "$ipa" Payload)
+          unzip -tq "$ipa"
+          shasum -a 256 "$ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-budgy-ipa
+          path: dist/*.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  release:
+    if: github.event.repository.private == true
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-budgy-ipa
+          path: dist
+      - name: Publish unsigned pre-release in the private repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$(gh repo view "$repo" --json visibility --jq .visibility)" = PRIVATE
+          version="${VERSION_TAG#v}"
+          display="$version"
+          if [[ "$version" = 0.10.0 ]]; then display=0.10; fi
+          filename="Budgy-$version-unsigned.ipa"
+          test -s "dist/$filename"
+          if gh release view "$VERSION_TAG" --repo "$repo" >/dev/null 2>&1; then
+            echo "Release already exists; no asset will be overwritten. Inspect it before retrying."
+            gh release view "$VERSION_TAG" --repo "$repo" --json assets --jq '.assets[].name' | grep -Fx "$filename"
+          else
+            gh release create "$VERSION_TAG" "dist/$filename" --repo "$repo" --verify-tag --prerelease \
+              --title "Budgy $display (unsigned)" \
+              --notes 'Unsigned iPhone build. Sign before sideloading. Includes standard and Dark iPhone icons.'
+          fi
