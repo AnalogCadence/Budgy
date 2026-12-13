@@ -26,6 +26,7 @@ import {
   Platform,
   Appearance,
   FlatList,
+  useWindowDimensions,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
@@ -398,6 +399,12 @@ function Card({ children, style }) {
   return <View style={[s.cardSurface, s.cardContent, style]}>{children}</View>;
 }
 export default function App() {
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const tablet = Platform.OS === "android" && windowWidth >= 600;
+  const twoPane = tablet && windowWidth >= 760 && fontScale <= 1.3;
+  const accountCardWidth = twoPane
+    ? (Math.min(windowWidth, 1120) - 2 * 28 - 20) / 2
+    : undefined;
   const [data, setData] = useState(null),
     [today, setToday] = useState(new Date()),
     [date, setDate] = useState(null);
@@ -854,8 +861,8 @@ export default function App() {
         <View pointerEvents="none" style={s.ambientGlow} />
         <View pointerEvents="none" style={s.ambientGlowLow} />
         <SafeAreaView style={s.body}>
-          <View style={s.body} pointerEvents="box-none">
-            <View style={[s.row, s.header]}>
+          <View style={[s.body, tablet && s.tabletShell]} pointerEvents="box-none">
+            <View style={[s.row, s.header, tablet && s.tabletHeader]}>
               <View style={s.headerTitle}>
                 <View style={s.brandMark} accessible={false}>
                   <Text style={s.brandLetter}>B</Text>
@@ -880,6 +887,7 @@ export default function App() {
                     style={s.body}
                     contentContainerStyle={[
                       s.stack,
+                      tablet && s.tabletStack,
                       {
                         paddingBottom:
                           dockClearance + homeActionGap + homeActionHeight + 18,
@@ -915,7 +923,8 @@ export default function App() {
                         );
                       })}
                     </View>
-                    {homeMenu !== "Expenses" && (
+                    <View style={[s.sectionStack, twoPane && homeMenu !== "Expenses" && s.tabletSplit]}>
+                      {homeMenu !== "Expenses" && <View style={[s.sectionStack, twoPane && s.tabletPane]}>
                         <Card style={s.hero}>
                           <Label color={muted} size={15}>
                             {homeMenu === "Income" ? "Daily income" : "Daily spending"}
@@ -1037,6 +1046,8 @@ export default function App() {
                         </View>
                       </>
                     )}
+                      </View>}
+                      <View style={[s.sectionStack, twoPane && homeMenu !== "Expenses" && s.tabletPane]}>
                     {homeMenu !== "Income" && (
                     <>
                     <View style={[s.row, s.expensesHeading]}>
@@ -1077,6 +1088,8 @@ export default function App() {
                         </Card>
                       </>
                     )}
+                      </View>
+                    </View>
                   </ScrollView>
                   <Pressable
                     accessibilityRole="button"
@@ -1106,6 +1119,7 @@ export default function App() {
                   style={s.body}
                   contentContainerStyle={[
                     s.stack,
+                    tablet && s.tabletStack,
                     { paddingBottom: dockClearance + 18 },
                   ]}
                 >
@@ -1119,6 +1133,8 @@ export default function App() {
                       />
                     ))}
                   </View>
+                  <View style={[s.sectionStack, twoPane && s.tabletSplit]}>
+                    <View style={[s.sectionStack, twoPane && s.tabletPane]}>
                   <Card>
                     <Label size={14} color={muted}>
                       Total spending
@@ -1153,6 +1169,8 @@ export default function App() {
                       <Label>{money(periodIncome - periodTotal)}</Label>
                     </View>
                   </Card>
+                    </View>
+                    <View style={[s.sectionStack, twoPane && s.tabletPane]}>
                   <Label size={22}>Spending by category</Label>
                   <Card>
                     {!breakdown.length && (
@@ -1178,6 +1196,8 @@ export default function App() {
                       </View>
                     ))}
                   </Card>
+                    </View>
+                  </View>
                 </ScrollView>
               )}
               {tab === "Search" && (
@@ -1185,6 +1205,7 @@ export default function App() {
                   style={s.body}
                   contentContainerStyle={[
                     s.stack,
+                    tablet && s.tabletStack,
                     { paddingBottom: dockClearance + 18 },
                   ]}
                   keyboardShouldPersistTaps="handled"
@@ -1222,6 +1243,7 @@ export default function App() {
                   style={s.body}
                   contentContainerStyle={[
                     s.stack,
+                    tablet && s.tabletStack,
                     { paddingBottom: dockClearance + 18 },
                   ]}
                 >
@@ -1241,8 +1263,9 @@ export default function App() {
                       </Label>
                     </Card>
                   )}
+                  {!!availableAccounts.length && <View style={[s.sectionStack, twoPane && s.tabletGrid]}>
                   {availableAccounts.map((a) => (
-                    <Card key={a.id}>
+                    <Card key={a.id} style={twoPane && { width: accountCardWidth }}>
                       <View style={s.row}>
                         <View style={{ flex: 1, gap: 4 }}>
                           <Label size={20}>{a.name}</Label>
@@ -1276,6 +1299,7 @@ export default function App() {
                       </Label>
                     </Card>
                   ))}
+                  </View>}
                   <Label size={13}>
                     Balances are calculated from your starting amounts and
                     transactions logged in Budgy. No bank connection.
@@ -1285,7 +1309,7 @@ export default function App() {
             </Animated.View>
             <View pointerEvents="box-none" style={s.dockPosition}>
               <View
-                style={s.tabBar}
+                style={[s.tabBar, tablet && s.tabletTabBar]}
                 onLayout={({
                   nativeEvent: {
                     layout: { width, height },
@@ -1351,7 +1375,7 @@ export default function App() {
           <KeyboardAvoidingView behavior="padding" style={s.page}>
             <ScrollView
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={s.stack}
+              contentContainerStyle={[s.stack, tablet && s.tabletForm]}
             >
               <View style={s.row}>
                 <Label size={22}>
@@ -1399,7 +1423,7 @@ export default function App() {
                     <>
                       <Label>New to Budgy Cloud?</Label>
                       <Label color={muted} size={14}>
-                        1. Enter your Budgy workspace email and choose a password with at least 8 characters.
+                        1. Enter your email and choose a password with at least 8 characters.
                       </Label>
                       <Label color={muted} size={14}>
                         2. Tap Create Budgy account, then open the verification link in your email.
@@ -1733,6 +1757,15 @@ export default function App() {
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: "#151517" },
   body: { flex: 1 },
+  tabletShell: { width: "100%", maxWidth: 1120, alignSelf: "center" },
+  tabletHeader: { paddingHorizontal: 28 },
+  tabletStack: { paddingHorizontal: 28 },
+  sectionStack: { gap: 18 },
+  tabletSplit: { flexDirection: "row", alignItems: "flex-start", gap: 20 },
+  tabletPane: { flex: 1, minWidth: 0 },
+  tabletGrid: { flexDirection: "row", flexWrap: "wrap", gap: 20 },
+  tabletTabBar: { maxWidth: 540 },
+  tabletForm: { width: "100%", maxWidth: 620, alignSelf: "center" },
   header: { paddingHorizontal: 19, paddingTop: 8, paddingBottom: 2 },
   headerTitle: { flexDirection: "row", alignItems: "center", gap: 11 },
   brandMark: {
