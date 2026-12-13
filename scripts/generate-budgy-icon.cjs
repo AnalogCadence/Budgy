@@ -4,10 +4,12 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const size = 1024;
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+const { accent } = require("../theme.json");
+const accentRgb = accent.slice(1).match(/../g).map((channel) => Number.parseInt(channel, 16));
 const bars = [
   [0.280, 0.401, [70, 71, 76]],
   [0.430, 0.298, [249, 250, 249]],
-  [0.570, 0.220, [49, 192, 38]],
+  [0.570, 0.220, accentRgb],
   [0.720, 0.457, [70, 71, 76]],
 ];
 function chunk(name, data) {
