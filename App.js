@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import {
   View,
+  Image,
   Text,
   Pressable as NativePressable,
   AccessibilityInfo,
@@ -864,10 +865,11 @@ export default function App() {
           <View style={[s.body, tablet && s.tabletShell]} pointerEvents="box-none">
             <View style={[s.row, s.header, tablet && s.tabletHeader]}>
               <View style={s.headerTitle}>
-                <View style={s.brandMark} accessible={false}>
-                  <Text style={s.brandLetter}>B</Text>
-                  <View style={s.brandDot} />
-                </View>
+                <Image
+                  source={require("./assets/Budgy-Icon-Dark.png")}
+                  style={s.brandMark}
+                  accessible={false}
+                />
                 <Label size={24} style={{ letterSpacing: -0.65 }}>
                   {tab === "Home" ? "Budgy" : tab}
                 </Label>
@@ -1768,29 +1770,7 @@ const s = StyleSheet.create({
   tabletForm: { width: "100%", maxWidth: 620, alignSelf: "center" },
   header: { paddingHorizontal: 19, paddingTop: 8, paddingBottom: 2 },
   headerTitle: { flexDirection: "row", alignItems: "center", gap: 11 },
-  brandMark: {
-    width: 43,
-    height: 43,
-    backgroundColor: "#f7f7f9",
-    borderRadius: 15,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  brandLetter: {
-    color: "#19191c",
-    fontSize: 25,
-    fontWeight: "800",
-    marginRight: 3,
-  },
-  brandDot: {
-    position: "absolute",
-    right: 8,
-    bottom: 10,
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: "#748820",
-  },
+  brandMark: { width: 43, height: 43, borderRadius: 12 },
   ambientGlow: {
     position: "absolute",
     top: 3,
