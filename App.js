@@ -30,7 +30,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { BlurView } from "expo-blur";
+import { BlurTargetView, BlurView } from "expo-blur";
 import {
   GlassView,
   isGlassEffectAPIAvailable,
@@ -219,29 +219,57 @@ function GlassSurface({ radius, active = false, native = true }) {
     </View>
   );
 }
-function FrostedTabSurface() {
-  const clip = [s.surfaceFill, s.surfaceClip, s.dockFrost];
+function FrostedTabSurface({ target }) {
+  const [reduceTransparency, setReduceTransparency] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    let mounted = true;
+    const subscription = AccessibilityInfo.addEventListener(
+      "reduceTransparencyChanged", setReduceTransparency,
+    );
+    AccessibilityInfo.isReduceTransparencyEnabled()
+      .then((enabled) => { if (mounted) setReduceTransparency(enabled); })
+      .catch(() => {});
+    return () => { mounted = false; subscription.remove(); };
+  }, []);
+
+  const android = Platform.OS === "android";
+  const canBlur = !android || Platform.Version >= 31;
+  const glass = Platform.OS === "ios" && nativeGlass && !reduceTransparency;
+  const surface = [s.surfaceFill, s.dockFrost];
+  const decorative = {
+    pointerEvents: "none",
+    accessible: false,
+    accessibilityElementsHidden: true,
+    importantForAccessibility: "no-hide-descendants",
+  };
+  if (glass) {
+    return (
+      <GlassView
+        {...decorative}
+        testID="tab-bar-native-glass"
+        colorScheme="dark"
+        glassEffectStyle="clear"
+        style={surface}
+      />
+    );
+  }
   return (
-    <View
-      pointerEvents="none"
-      accessible={false}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={clip}
-    >
-      {Platform.OS === "android" ? (
-        <View style={[s.surfaceFill, s.dockFrostFallback]} />
-      ) : (
+    <View {...decorative} style={[surface, s.surfaceClip]}>
+      {canBlur && !reduceTransparency ? (
         <BlurView
           testID="tab-bar-blur"
-          tint="systemThinMaterialDark"
-          intensity={68}
+          tint={android || Platform.OS === "web" ? "dark" : "systemThinMaterialDark"}
+          intensity={android ? 55 : 42}
+          {...(android ? { blurTarget: target, blurMethod: "dimezisBlurViewSdk31Plus", blurReductionFactor: 3 } : {})}
           style={s.surfaceFill}
         />
+      ) : (
+        <View style={[s.surfaceFill, s.dockFrostFallback]} />
       )}
       <LinearGradient
-        colors={["#f6f6ff27", "#1a1a1d42", "#11111370"]}
-        locations={[0, 0.48, 1]}
+        colors={["#f8f9ff35", "#22222916", "#14141948"]}
+        locations={[0, 0.37, 1]}
         style={s.surfaceFill}
       />
     </View>
@@ -431,6 +459,7 @@ export default function App() {
   dataRef.current = data;
   draftRef.current = draft;
   ownerRef.current = session?.user?.id ?? null;
+  const dockBackdrop = useRef(null);
   const [dock, setDock] = useState({ width: 0, height: 66 });
   const [progress] = useState(() => new Animated.Value(1));
   const [indicator] = useState(() => new Animated.Value(0));
@@ -880,6 +909,7 @@ export default function App() {
                 onPress={() => edit({ settings: true })}
               />
             </View>
+            <BlurTargetView ref={dockBackdrop} style={s.body}>
             <Animated.View testID="tab-screen" style={[s.body, screenStyle]}>
               {tab === "Home" && (
                 <>
@@ -1308,6 +1338,7 @@ export default function App() {
                 </ScrollView>
               )}
             </Animated.View>
+            </BlurTargetView>
             <View pointerEvents="box-none" style={s.dockPosition}>
               <View
                 style={[s.tabBar, tablet && s.tabletTabBar]}
@@ -1323,7 +1354,7 @@ export default function App() {
                   )
                 }
               >
-                <FrostedTabSurface />
+                <FrostedTabSurface target={dockBackdrop} />
                 {measured && (
                   <Animated.View
                     pointerEvents="none"
@@ -1895,16 +1926,15 @@ const s = StyleSheet.create({
     padding: dockPadding,
     gap: dockGap,
     borderRadius: 34,
-    backgroundColor: "#20202342",
     borderWidth: dockBorder,
-    borderColor: "#d1d1d748",
-    borderTopColor: "#f4f4fa6b",
+    borderColor: "#dbe0ed63",
+    borderTopColor: "#f4f4faa1",
     shadowColor: "#000000",
     shadowOpacity: 0.6,
     shadowRadius: 17,
     shadowOffset: { width: 0, height: 7 },
   },
-  dockFrost: { borderRadius: 34 },
+  dockFrost: { borderRadius: 34, borderCurve: "continuous" },
   dockFrostFallback: { backgroundColor: "#2d2d32dd" },
   tab: {
     flex: 1,
