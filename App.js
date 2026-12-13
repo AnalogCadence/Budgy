@@ -36,6 +36,20 @@ import {
 } from "expo-glass-effect";
 import Storage from "@react-native-async-storage/async-storage";
 import config from "./app.json";
+import { randomUUID } from "expo-crypto";
+import { cloud } from "./supabase-client";
+import { supabaseWorkspace, syncOnce } from "./sync-once";
+import { mergeSnapshots } from "./reconcile";
+const workspace = supabaseWorkspace(cloud);
+const syncPayload = ({ rows, accounts, code, defaultAccountId, statsRange, hideAccountBalances }) =>
+  JSON.parse(JSON.stringify({ rows, accounts, code, defaultAccountId, statsRange, hideAccountBalances }));
+const syncPrompts = {
+  "confirm-first-upload": "Tap Enable sync to put a copy of your records in Budgy Cloud.",
+  "workspace-missing": "Your cloud copy is missing. This device’s records are safe; automatic sync is paused.",
+  "both-devices-have-data": "Both this device and the cloud have records. Nothing was overwritten. Sync is paused to protect your records.",
+  "server-history-changed": "The cloud copy was rolled back. This device’s records are safe; automatic sync is paused.",
+  "conflicting-edits": "The same records changed on both devices. Nothing was overwritten. Sync is paused to protect your records.",
+};
 
 const mint = "#cbe754",
   muted = "#b9b9bf",
@@ -393,6 +407,22 @@ export default function App() {
     [query, setQuery] = useState(""),
     [range, setRange] = useState(30);
   const motion = useMotionAllowed();
+  const [session, setSession] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [syncEmail, setSyncEmail] = useState("");
+  const [syncPassword, setSyncPassword] = useState("");
+  const [cloudMessage, setCloudMessage] = useState("");
+  const [cloudWorking, setCloudWorking] = useState(false);
+  const [syncReview, setSyncReview] = useState(null);
+  const [syncConsent, setSyncConsent] = useState(false);
+  const dataRef = useRef(null);
+  const draftRef = useRef(null);
+  const ownerRef = useRef(null);
+  const workingRef = useRef(false);
+  const diskLock = useRef(false);
+  dataRef.current = data;
+  draftRef.current = draft;
+  ownerRef.current = session?.user?.id ?? null;
   const [dock, setDock] = useState({ width: 0, height: 66 });
   const [progress] = useState(() => new Animated.Value(1));
   const [indicator] = useState(() => new Animated.Value(0));
@@ -463,6 +493,143 @@ export default function App() {
     [indicator, progress],
   );
 
+  useEffect(() => {
+    const { data: { subscription } } = cloud.auth.onAuthStateChange((event, next) => {
+      ownerRef.current = next?.user?.id ?? null;
+      setSession(next);
+      if (event === "INITIAL_SESSION") setAuthReady(true);
+    });
+    const handler = AppState.addEventListener("change", (state) => {
+      if (state === "active") cloud.auth.startAutoRefresh();
+      else cloud.auth.stopAutoRefresh();
+    });
+    if (AppState.currentState === "active") cloud.auth.startAutoRefresh();
+    return () => {
+      cloud.auth.stopAutoRefresh();
+      subscription.unsubscribe();
+      handler.remove();
+    };
+  }, []);
+
+  async function exchange(allowFirstUpload = false) {
+    const saved = dataRef.current, owner = ownerRef.current;
+    if (!saved || !owner || workingRef.current || diskLock.current) return;
+    if (saved.sync?.owner && saved.sync.owner !== owner) {
+      setCloudMessage("The records on this device are already linked to another Budgy account.");
+      return;
+    }
+    if (!saved.sync?.enabled && !allowFirstUpload) return;
+    if (draftRef.current && !draftRef.current.settings && !draftRef.current.sync) return;
+    workingRef.current = true;
+    setCloudWorking(true);
+    try {
+      const result = await syncOnce(workspace, syncPayload(saved), saved.sync?.checkpoint,
+        { initialUploadAllowed: allowFirstUpload });
+      if (ownerRef.current !== owner) return;
+      if (result.status === "review") {
+        setSyncReview(result.reason);
+        setCloudMessage(syncPrompts[result.reason]);
+        return;
+      }
+      if (result.status !== "synced") {
+        setCloudMessage("Could not sync yet. Changes are still saved on this device.");
+        return;
+      }
+      if (diskLock.current) return;
+      diskLock.current = true;
+      try {
+        const current = dataRef.current;
+        // Merge edits saved while the network request was in flight. Do not
+        // interpret newly downloaded records as deletions on the next sync.
+        const duringRequest = current === saved ? null :
+          mergeSnapshots(syncPayload(saved), syncPayload(current), result.value.snapshot);
+        if (duringRequest?.conflicts.length) {
+          setSyncReview("conflicting-edits");
+          setCloudMessage(syncPrompts["conflicting-edits"]);
+          return;
+        }
+        const merged = duringRequest?.snapshot ?? result.value.snapshot;
+        if (!codes.includes(merged.code)) throw Error("Unsupported currency");
+        const next = { ...merged, sync: { owner, enabled: true, checkpoint: {
+          revision: result.value.revision, base: result.value.snapshot,
+        } } };
+        await Storage.setItem(key, JSON.stringify(next));
+        dataRef.current = next;
+        setData(next);
+        if (current === saved) setRange(next.statsRange === 7 ? 7 : 30);
+        setSyncReview(null);
+        setCloudMessage("Synced just now");
+      } finally {
+        diskLock.current = false;
+      }
+    } catch {
+      setCloudMessage("Could not apply the cloud copy. This device’s records are safe.");
+    } finally {
+      workingRef.current = false;
+      setCloudWorking(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!data?.sync?.enabled || !session?.user || syncReview) return;
+    const refresh = () => {
+      if (AppState.currentState === "active" || Platform.OS === "web") exchange();
+    };
+    const timer = setInterval(refresh, 45000);
+    const listener = AppState.addEventListener("change", state => { if (state === "active") refresh(); });
+    refresh();
+    return () => { clearInterval(timer); listener.remove(); };
+  }, [data?.sync?.enabled, session?.user?.id, syncReview]);
+
+  async function cloudAuth(createAccount) {
+    if (workingRef.current || !syncEmail.trim() || !syncPassword) return;
+    workingRef.current = true;
+    setCloudWorking(true);
+    try {
+      const credentials = { email: syncEmail.trim().toLowerCase(), password: syncPassword };
+      const result = createAccount ? await cloud.auth.signUp(credentials) :
+        await cloud.auth.signInWithPassword(credentials);
+      if (result.error) {
+        setCloudMessage(createAccount
+          ? "Could not create the account. Use the email from your Budgy workspace and a password of at least 8 characters."
+          : "Sign-in failed. Check your email, password, and the verification message.");
+      } else {
+        setSyncPassword("");
+        setSyncReview(null);
+        setCloudMessage(result.data.session ? "Signed in. Enable sync when you’re ready."
+          : "Verify your email, then return here and sign in.");
+      }
+    } catch {
+      setCloudMessage("No connection. Try again when you’re online.");
+    } finally {
+      workingRef.current = false;
+      setCloudWorking(false);
+    }
+  }
+
+  async function signOutCloud() {
+    if (workingRef.current || diskLock.current) return;
+    workingRef.current = true;
+    setCloudWorking(true);
+    try {
+      const local = dataRef.current;
+      if (local?.sync?.enabled) {
+        await commit({ ...local, sync: { ...local.sync, enabled: false } }, false);
+        if (dataRef.current.sync?.enabled) throw Error("Sync not disabled");
+      }
+      const { error } = await cloud.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      setSyncPassword("");
+      setSyncReview(null);
+      setCloudMessage("Signed out. Your records are still on this device.");
+    } catch {
+      setCloudMessage("Could not finish signing out. Please try again.");
+    } finally {
+      workingRef.current = false;
+      setCloudWorking(false);
+    }
+  }
+
   async function load() {
     try {
       const raw = await Storage.getItem(key);
@@ -494,15 +661,18 @@ export default function App() {
     };
   }, []);
   async function commit(next, close = true, resume = null) {
-    if (busy) return;
+    if (diskLock.current || busy) return;
+    diskLock.current = true;
     setBusy(true);
     try {
       await Storage.setItem(key, JSON.stringify(next));
+      dataRef.current = next;
       setData(next);
       if (close) edit(resume);
     } catch {
       Alert.alert("Could not save", "Please try again.");
     } finally {
+      diskLock.current = false;
       setBusy(false);
     }
   }
@@ -582,7 +752,7 @@ export default function App() {
     if (!/^\d{1,9}(\.\d{0,2})?$/.test(input))
       return Alert.alert("Enter a valid starting balance", "You can enter 0.");
     const account = {
-      id: draft.id || `account-${Date.now()}`,
+      id: draft.id || `account-${randomUUID()}`,
       name,
       type: draft.type,
       opening: parseAmount(draft.value),
@@ -636,7 +806,7 @@ export default function App() {
         "Enter a positive amount with up to two decimal places.",
       );
     const entry = {
-      id: draft.id || String(Date.now()),
+      id: draft.id || randomUUID(),
       day: draft.day,
       amount,
       kind: incomeDraft ? "income" : "expense",
@@ -1160,7 +1330,9 @@ export default function App() {
             >
               <View style={s.row}>
                 <Label size={22}>
-                  {draft?.settings
+                  {draft?.sync
+                    ? "Cloud sync"
+                    : draft?.settings
                     ? "Settings"
                     : draft?.currency
                       ? "Currency"
@@ -1174,8 +1346,56 @@ export default function App() {
                 </Label>
                 <Button title="Close" onPress={() => !busy && edit(draft?.resume ?? null)} />
               </View>
-              {draft?.settings ? (
+              {draft?.sync ? (
+                <Card>
+                  <Label color={muted} size={14}>
+                    Sync income, expenses, and balances on iPhone and Android.
+                    Records stay on this device until you choose Enable sync.
+                  </Label>
+                  {!authReady ? <Label>Checking sign-in…</Label> : session ? (
+                    <>
+                      <Label numberOfLines={1}>{session.user.email}</Label>
+                      {!data.sync?.enabled && (
+                        <>
+                          <Label color={muted} size={14}>
+                            Enabling sync sends a copy of your transactions, balances, and settings to Budgy’s private cloud database.
+                          </Label>
+                          <Button title={syncConsent ? "Cloud copy allowed" : "Allow a cloud copy"}
+                            active={syncConsent} onPress={() => setSyncConsent(!syncConsent)} />
+                        </>
+                      )}
+                      <Button active
+                        disabled={cloudWorking || (!data.sync?.enabled && !syncConsent)}
+                        title={data.sync?.enabled ? "Sync now" : "Enable sync"}
+                        onPress={() => data.sync?.enabled ? exchange() : exchange(true)} />
+                      <Button title="Sign out on this device" disabled={cloudWorking} onPress={signOutCloud} />
+                    </>
+                  ) : (
+                    <>
+                      <TextInput accessibilityLabel="Sync email" style={[s.cardSurface,s.input]} autoCapitalize="none"
+                        placeholder="Email" placeholderTextColor={muted} keyboardType="email-address"
+                        keyboardAppearance="dark" autoComplete="email" value={syncEmail} onChangeText={setSyncEmail} />
+                      <TextInput accessibilityLabel="Sync password" style={[s.cardSurface,s.input]}
+                        placeholder="Password" placeholderTextColor={muted} secureTextEntry keyboardAppearance="dark"
+                        value={syncPassword} onChangeText={setSyncPassword} />
+                      <Button active title="Sign in" disabled={cloudWorking} onPress={() => cloudAuth(false)} />
+                      <Button title="Create Budgy account" disabled={cloudWorking} onPress={() => cloudAuth(true)} />
+                    </>
+                  )}
+                  {!!cloudMessage && <Label color={muted} size={14}>{cloudMessage}</Label>}
+                </Card>
+              ) : draft?.settings ? (
                 <>
+                  <Card>
+                    <View style={s.row}>
+                      <Label>Cloud sync</Label>
+                      <Button title="Manage" label="Manage cloud sync"
+                        onPress={() => { setCloudMessage(""); setSyncConsent(false); edit({ sync: true }); }} />
+                    </View>
+                    <Label color={muted} size={13}>
+                      {data.sync?.enabled ? "Sync is enabled for this device." : "Optional. Sync your records across phones."}
+                    </Label>
+                  </Card>
                   <Card>
                     <View style={s.row}>
                       <Label>Currency</Label>
@@ -1255,7 +1475,7 @@ export default function App() {
                       Version {config.expo.version}
                     </Label>
                     <Label size={14} color={muted}>
-                      Your transactions and accounts stay on this device.
+                      Transactions and accounts stay on this device unless you turn on Cloud sync.
                     </Label>
                   </Card>
                 </>
