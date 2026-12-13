@@ -631,49 +631,37 @@ export default function App() {
                     ]}
                   >
                     <View style={s.topMenu}>
-                      {["Overview", "Expenses", "Trends", "Accounts"].map(
-                        (label) => {
-                          const selected = label === homeMenu;
-                          return (
-                            <Pressable
-                              key={label}
-                              accessibilityRole="button"
-                              accessibilityLabel={
-                                label === "Accounts" ? "Open accounts" : label
+                      {["Overview", "Expenses", "Trends"].map((label) => {
+                        const selected = label === homeMenu;
+                        return (
+                          <Pressable
+                            key={label}
+                            accessibilityRole="button"
+                            accessibilityLabel={label}
+                            accessibilityState={{ selected }}
+                            style={[s.menuCell, selected && s.menuCellActive]}
+                            onPress={() => {
+                              if (label === "Trends") {
+                                switchTab("Stats");
+                                return;
                               }
-                              accessibilityState={{ selected }}
-                              style={[s.menuCell, selected && s.menuCellActive]}
-                              onPress={() => {
-                                if (
-                                  label === "Trends" ||
-                                  label === "Accounts"
-                                ) {
-                                  switchTab(
-                                    label === "Trends" ? "Stats" : "Accounts",
-                                  );
-                                  return;
-                                }
-                                setHomeMenu(label);
-                                homeScroll.current?.scrollTo({
-                                  y: 0,
-                                  animated: motion,
-                                });
-                              }}
+                              setHomeMenu(label);
+                              homeScroll.current?.scrollTo({
+                                y: 0,
+                                animated: motion,
+                              });
+                            }}
+                          >
+                            <Text
+                              numberOfLines={1}
+                              maxFontSizeMultiplier={1.25}
+                              style={[s.menuText, selected && s.menuTextActive]}
                             >
-                              <Text
-                                numberOfLines={1}
-                                maxFontSizeMultiplier={1.25}
-                                style={[
-                                  s.menuText,
-                                  selected && s.menuTextActive,
-                                ]}
-                              >
-                                {label}
-                              </Text>
-                            </Pressable>
-                          );
-                        },
-                      )}
+                              {label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
                     </View>
                     {homeMenu === "Overview" && (
                       <>
