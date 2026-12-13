@@ -28,6 +28,7 @@ import {
   FlatList,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import { BlurView } from "expo-blur";
 import {
   GlassView,
   isGlassEffectAPIAvailable,
@@ -37,7 +38,7 @@ import Storage from "@react-native-async-storage/async-storage";
 import config from "./app.json";
 
 const mint = "#cbe754",
-  muted = "#b7bba9",
+  muted = "#b9b9bf",
   key = "budgy.v1";
 const categories = [
   "Food",
@@ -180,25 +181,53 @@ function GlassSurface({ radius, active = false, native = true }) {
         <GlassView
           colorScheme="dark"
           glassEffectStyle="regular"
-          tintColor={active ? "#3d4b228a" : "#22281ba1"}
+          tintColor={active ? "#4a4a4e8a" : "#28282ba1"}
           style={style}
         />
       ) : (
         <LinearGradient
           colors={
             active
-              ? ["#424c29", "#30391f", "#202818"]
-              : ["#333b29ed", "#252c20eb", "#171c15ed"]
+              ? ["#4a4a4e", "#333336", "#262629"]
+              : ["#38383ded", "#2b2b2eeb", "#1c1c1fed"]
           }
           locations={[0, 0.5, 1]}
           style={style}
         />
       )}
       <LinearGradient
-        colors={[active ? "#d9ed7a2b" : "#f8ffe01a", "#ffffff00", "#00000028"]}
+        colors={[active ? "#d9ed7a2b" : "#f8f8ff1a", "#ffffff00", "#00000028"]}
         style={style}
       />
       <View style={[style, s.specular, active && s.activeSpecular]} />
+    </View>
+  );
+}
+function FrostedTabSurface() {
+  const clip = [s.surfaceFill, s.surfaceClip, s.dockFrost];
+  return (
+    <View
+      pointerEvents="none"
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={clip}
+    >
+      {Platform.OS === "android" ? (
+        <View style={[s.surfaceFill, s.dockFrostFallback]} />
+      ) : (
+        <BlurView
+          testID="tab-bar-blur"
+          tint="systemThinMaterialDark"
+          intensity={68}
+          style={s.surfaceFill}
+        />
+      )}
+      <LinearGradient
+        colors={["#f6f6ff27", "#1a1a1d42", "#11111370"]}
+        locations={[0, 0.48, 1]}
+        style={s.surfaceFill}
+      />
     </View>
   );
 }
@@ -230,12 +259,12 @@ function useMotionAllowed() {
   return allowed;
 }
 
-function animate(value, toValue, duration) {
+function animate(value, toValue, duration, easing = Easing.out(Easing.cubic)) {
   const animation = Animated.timing(value, {
     toValue,
     duration,
-    easing: Easing.out(Easing.cubic),
-    useNativeDriver: true,
+    easing,
+    useNativeDriver: Platform.OS !== "web",
     isInteraction: false,
   });
   animation.start();
@@ -254,11 +283,11 @@ function Pressable({ style, onPressIn, onPressOut, ...props }) {
       {...props}
       style={[style, { transform: [{ scale }] }]}
       onPressIn={(event) => {
-        if (motion) animate(scale, 0.96, 95);
+        if (motion) animate(scale, 0.955, 90);
         onPressIn?.(event);
       }}
       onPressOut={(event) => {
-        if (motion) animate(scale, 1, 180);
+        if (motion) animate(scale, 1, 205, Easing.out(Easing.back(1.35)));
         onPressOut?.(event);
       }}
     />
@@ -273,20 +302,26 @@ function TabItem({ name, selected, measured, onSelect }) {
     return () => jiggle.stopAnimation();
   }, [jiggle, motion]);
 
-  const color = selected ? "#11140d" : "#c1c3b7";
+  const color = selected ? "#17171a" : "#d0d0d6";
   const iconMotion = motion
     ? {
         transform: [
           {
             rotate: jiggle.interpolate({
-              inputRange: [0, 0.25, 0.55, 0.78, 1],
-              outputRange: ["0deg", "-10deg", "8deg", "-4deg", "0deg"],
+              inputRange: [0, 0.16, 0.35, 0.54, 0.72, 0.88, 1],
+              outputRange: ["0deg", "-14deg", "11deg", "-7deg", "4deg", "-2deg", "0deg"],
+            }),
+          },
+          {
+            translateY: jiggle.interpolate({
+              inputRange: [0, 0.24, 0.55, 1],
+              outputRange: [0, -3, 0.5, 0],
             }),
           },
           {
             scale: jiggle.interpolate({
-              inputRange: [0, 0.32, 1],
-              outputRange: [1, 1.12, 1],
+              inputRange: [0, 0.22, 0.58, 1],
+              outputRange: [1, 1.14, 0.99, 1],
             }),
           },
         ],
@@ -300,14 +335,16 @@ function TabItem({ name, selected, measured, onSelect }) {
       accessibilityState={{ selected }}
       onPress={() => {
         if (motion) {
+          jiggle.stopAnimation();
           jiggle.setValue(0);
-          animate(jiggle, 1, 340);
+          animate(jiggle, 1, 385, Easing.linear);
         }
         onSelect(name);
       }}
       style={s.tab}
     >
       <Animated.View
+        testID={`tab-icon-${name}`}
         pointerEvents="none"
         style={[
           s.tabIconPlate,
@@ -320,7 +357,7 @@ function TabItem({ name, selected, measured, onSelect }) {
       <Text
         numberOfLines={1}
         maxFontSizeMultiplier={1.25}
-        style={[s.tabLabel, { color: selected ? "#f7f8ef" : "#c1c3b7" }]}
+        style={[s.tabLabel, { color: selected ? "#f7f7f9" : "#d0d0d6" }]}
       >
         {name}
       </Text>
@@ -339,7 +376,7 @@ function Button({ title, onPress, active = false, label, style, disabled = false
       style={[s.button, style, disabled && s.disabled]}
     >
       <GlassSurface radius={26} active={active} />
-      <Label color={active ? mint : "#f4f6e9"}>{title}</Label>
+      <Label color={active ? mint : "#f5f5f7"}>{title}</Label>
     </Pressable>
   );
 }
@@ -360,6 +397,7 @@ export default function App() {
   const [progress] = useState(() => new Animated.Value(1));
   const [indicator] = useState(() => new Animated.Value(0));
   const previousTab = useRef(tab);
+  const previousMenu = useRef("Overview");
   const homeScroll = useRef(null);
   const [homeMenu, setHomeMenu] = useState("Overview");
   function switchTab(next) {
@@ -377,13 +415,13 @@ export default function App() {
     ? {
         opacity: progress.interpolate({
           inputRange: [0, 1],
-          outputRange: [0.6, 1],
+          outputRange: [0.74, 1],
         }),
         transform: [
           {
             translateY: progress.interpolate({
               inputRange: [0, 1],
-              outputRange: [7, 0],
+              outputRange: [9, 0],
             }),
           },
         ],
@@ -391,17 +429,32 @@ export default function App() {
     : null;
 
   useLayoutEffect(() => {
-    const changed = previousTab.current !== tab;
+    const tabChanged = previousTab.current !== tab;
+    const menuChanged = tab === "Home" && previousMenu.current !== homeMenu;
     previousTab.current = tab;
+    previousMenu.current = homeMenu;
     if (!motion) {
       indicator.setValue(activeIndex);
       progress.setValue(1);
-    } else if (changed) {
-      progress.setValue(0);
-      animate(progress, 1, 205);
-      animate(indicator, activeIndex, 230);
+      return;
     }
-  }, [activeIndex, indicator, motion, progress, tab]);
+    if (tabChanged || menuChanged) {
+      progress.stopAnimation();
+      progress.setValue(0);
+      animate(progress, 1, 285, Easing.bezier(0.22, 0.74, 0.22, 1));
+    }
+    if (tabChanged) {
+      Animated.spring(indicator, {
+        toValue: activeIndex,
+        stiffness: 225,
+        damping: 24,
+        mass: 0.85,
+        overshootClamping: true,
+        useNativeDriver: Platform.OS !== "web",
+        isInteraction: false,
+      }).start();
+    }
+  }, [activeIndex, homeMenu, indicator, motion, progress, tab]);
   useEffect(
     () => () => {
       progress.stopAnimation();
@@ -600,7 +653,7 @@ export default function App() {
     <MotionContext.Provider value={motion}>
       <LinearGradient
         style={{ flex: 1 }}
-        colors={["#252c13", "#12170d", "#080b08"]}
+        colors={["#303033", "#1c1c1f", "#101012"]}
       >
         <StatusBar barStyle="light-content" />
         <View pointerEvents="none" style={s.ambientGlow} />
@@ -623,7 +676,7 @@ export default function App() {
                 onPress={() => edit({ settings: true })}
               />
             </View>
-            <Animated.View style={[s.body, screenStyle]}>
+            <Animated.View testID="tab-screen" style={[s.body, screenStyle]}>
               {tab === "Home" && (
                 <>
                   <ScrollView
@@ -695,7 +748,7 @@ export default function App() {
                               style={s.datePill}
                               onPress={() => setDate(null)}
                             >
-                              <Label size={13} color="#17200a">
+                              <Label size={13} color="#202410">
                                 {current ? "Today" : pretty(day)}
                               </Label>
                             </Pressable>
@@ -746,16 +799,16 @@ export default function App() {
                                         opacity:
                                           selected || amounts[i] > 0 ? 1 : 0.48,
                                         backgroundColor: selected
-                                          ? "#f8faec"
+                                          ? "#f8f8fa"
                                           : amounts[i] > 0
                                             ? mint
-                                            : "#a5a895",
+                                            : "#a7a7ad",
                                       },
                                     ]}
                                   />
                                   <Label
                                     size={11}
-                                    color={selected ? "#f5f6ee" : muted}
+                                    color={selected ? "#f5f5f7" : muted}
                                   >
                                     {d.toLocaleDateString("en-US", {
                                       weekday: "short",
@@ -1048,12 +1101,13 @@ export default function App() {
                   )
                 }
               >
-                <GlassSurface radius={34} />
+                <FrostedTabSurface />
                 {measured && (
                   <Animated.View
                     pointerEvents="none"
                     accessible={false}
                     importantForAccessibility="no-hide-descendants"
+                    testID="tab-selection"
                     style={[
                       s.indicator,
                       s.selectedTab,
@@ -1416,20 +1470,20 @@ export default function App() {
   );
 }
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#11150d" },
+  page: { flex: 1, backgroundColor: "#151517" },
   body: { flex: 1 },
   header: { paddingHorizontal: 19, paddingTop: 8, paddingBottom: 2 },
   headerTitle: { flexDirection: "row", alignItems: "center", gap: 11 },
   brandMark: {
     width: 43,
     height: 43,
-    backgroundColor: "#f7f8ee",
+    backgroundColor: "#f7f7f9",
     borderRadius: 15,
     justifyContent: "center",
     alignItems: "center",
   },
   brandLetter: {
-    color: "#161b10",
+    color: "#19191c",
     fontSize: 25,
     fontWeight: "800",
     marginRight: 3,
@@ -1450,7 +1504,7 @@ const s = StyleSheet.create({
     width: 308,
     height: 325,
     borderRadius: 180,
-    backgroundColor: "#a0ad3020",
+    backgroundColor: "#b6b6c120",
     transform: [{ rotate: "-12deg" }],
   },
   ambientGlowLow: {
@@ -1460,7 +1514,7 @@ const s = StyleSheet.create({
     width: 360,
     height: 335,
     borderRadius: 190,
-    backgroundColor: "#82972b13",
+    backgroundColor: "#b6b6c113",
   },
   topMenu: {
     flexDirection: "row",
@@ -1468,9 +1522,9 @@ const s = StyleSheet.create({
     gap: 2,
     padding: 3,
     borderRadius: 27,
-    backgroundColor: "#181d13b3",
+    backgroundColor: "#222225be",
     borderWidth: 1,
-    borderColor: "#d9e1aa1b",
+    borderColor: "#e3e3e91b",
   },
   menuCell: {
     flex: 1,
@@ -1482,17 +1536,17 @@ const s = StyleSheet.create({
     paddingHorizontal: 2,
   },
   menuCellActive: {
-    backgroundColor: "#dfe9c31f",
+    backgroundColor: "#ededf31f",
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#dfe9c32a",
+    borderColor: "#ededf32a",
   },
   menuText: { fontSize: 12, color: muted, fontWeight: "600" },
-  menuTextActive: { color: "#f8faec", fontWeight: "700" },
+  menuTextActive: { color: "#f8f8fa", fontWeight: "700" },
   hero: { alignItems: "center", padding: 14, gap: 5 },
   heroAmount: {
     alignSelf: "stretch",
     textAlign: "center",
-    color: "#fafbf1",
+    color: "#fafafc",
     fontSize: 75,
     fontWeight: "500",
     letterSpacing: -5,
@@ -1528,7 +1582,7 @@ const s = StyleSheet.create({
     height: 6,
     top: 12,
     borderRadius: 4,
-    backgroundColor: "#bad18d33",
+    backgroundColor: "#bfbfc533",
   },
   timelineDay: {
     minHeight: 44,
@@ -1548,7 +1602,7 @@ const s = StyleSheet.create({
     gap: 5,
   },
   summaryValue: {
-    color: "#f8faee",
+    color: "#f8f8fa",
     fontSize: 18,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
@@ -1568,15 +1622,17 @@ const s = StyleSheet.create({
     padding: dockPadding,
     gap: dockGap,
     borderRadius: 34,
-    backgroundColor: "#171b13ee",
+    backgroundColor: "#20202342",
     borderWidth: dockBorder,
-    borderColor: "#c2c9a734",
-    borderTopColor: "#e3e7c84b",
+    borderColor: "#d1d1d748",
+    borderTopColor: "#f4f4fa6b",
     shadowColor: "#000000",
     shadowOpacity: 0.6,
     shadowRadius: 17,
     shadowOffset: { width: 0, height: 7 },
   },
+  dockFrost: { borderRadius: 34 },
+  dockFrostFallback: { backgroundColor: "#2d2d32dd" },
   tab: {
     flex: 1,
     minWidth: 0,
@@ -1602,7 +1658,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  selectedTab: { backgroundColor: "#fbfcf4" },
+  selectedTab: { backgroundColor: "#fbfbfd" },
   tabLabel: { fontSize: 11, fontWeight: "700", textAlign: "center" },
   tabIcon: { width: 24, height: 22 },
   homeRoof: {
@@ -1684,9 +1740,9 @@ const s = StyleSheet.create({
   surfaceClip: { overflow: "hidden" },
   specular: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#e6edcc3a",
-    borderTopColor: "#f5fad452",
-    borderBottomColor: "#b8c2a127",
+    borderColor: "#e6e6ec3a",
+    borderTopColor: "#f5f5fa52",
+    borderBottomColor: "#b6b6bc27",
   },
   activeSpecular: { borderColor: "#e3f48454", borderTopColor: "#e9fa9b6b" },
   dot: { width: 10, height: 10, borderRadius: 5 },
@@ -1715,9 +1771,9 @@ const s = StyleSheet.create({
     borderRadius: 26,
   },
   cardSurface: {
-    backgroundColor: "#181e13c9",
+    backgroundColor: "#252528d9",
     borderWidth: 1,
-    borderColor: "#dce3b91c",
+    borderColor: "#e4e4ea22",
     borderRadius: 24,
   },
   cardContent: { padding: 19, gap: 14 },
@@ -1730,14 +1786,14 @@ const s = StyleSheet.create({
     borderRadius: homeActionHeight / 2,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#fbfcf5",
-    shadowColor: "#060703",
+    backgroundColor: "#fbfbfd",
+    shadowColor: "#08080a",
     shadowOffset: { width: 0, height: 5 },
     shadowOpacity: 0.55,
     shadowRadius: 12,
   },
   addPlus: {
-    color: "#171c10",
+    color: "#17171a",
     fontSize: 35,
     fontWeight: "400",
     lineHeight: 39,
