@@ -2,7 +2,7 @@
   "expo": {
     "name": "Budgy",
     "slug": "budgy",
-    "version": "0.10.7",
+    "version": "0.10.8",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "platforms": [
@@ -15,7 +15,7 @@
         "light": "./assets/Budgy-Icon.png",
         "dark": "./assets/Budgy-Icon-Dark.png"
       },
-      "buildNumber": "9",
+      "buildNumber": "10",
       "userInterfaceStyle": "dark"
     },
     "extra": {

@@ -49,6 +49,8 @@ const categories = [
   "Health",
   "Other",
 ];
+const incomeCategories = ["Salary", "Freelance", "Gift", "Interest", "Other"];
+const isIncome = (row) => row?.kind === "income";
 const colors = [
   "#ffb387",
   "#87caff",
@@ -135,9 +137,10 @@ function TabIcon({ name, color }) {
 
 const cash = "Cash",
   credit = "Credit Card";
-function matchesExpense(row, query, account) {
+function matchesEntry(row, query, account) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const details = [
+    isIncome(row) ? "income" : "expense",
     row.note,
     row.category,
     row.day,
@@ -467,8 +470,14 @@ export default function App() {
       style: "currency",
       currency: code,
     }).format(n / 100);
-  const items = (d) => rows.filter((r) => r.day === stamp(d));
+  const expenses = rows.filter((r) => !isIncome(r));
+  const income = rows.filter(isIncome);
+  const items = (d) => expenses.filter((r) => r.day === stamp(d));
   const list = items(day);
+  const incomeList = income.filter((r) => r.day === stamp(day));
+  const incomeDraft = isIncome(draft);
+  const eligibleAccounts = incomeDraft ? accounts.filter((a) => a.type !== credit) : accounts;
+  const entryLabel = incomeDraft ? "income" : "expense";
   const week = Array.from({ length: 7 }, (_, i) => shift(day, i - 6));
   const amounts = week.map((d) => total(items(d)));
   const weekTotal = amounts.reduce((sum, amount) => sum + amount, 0);
@@ -481,16 +490,18 @@ export default function App() {
     });
   const byAccount = new Map(accounts.map((a) => [a.id, a]));
   const availableAccounts = accounts.map((a) => {
-    const spent = total(rows.filter((r) => r.accountId === a.id));
+    const spent = total(expenses.filter((r) => r.accountId === a.id));
+    const received = a.type === credit ? 0 : total(income.filter((r) => r.accountId === a.id));
     return {
       ...a,
-      trackedBalance: a.opening + (a.type === credit ? spent : -spent),
+      trackedBalance: a.opening + (a.type === credit ? spent : received - spent),
     };
   });
   const days = new Set(
     Array.from({ length: range }, (_, i) => stamp(shift(today, -i))),
   );
-  const period = rows.filter((r) => days.has(r.day));
+  const period = expenses.filter((r) => days.has(r.day));
+  const periodIncome = total(income.filter((r) => days.has(r.day)));
   const breakdown = categories
     .map((category, i) => ({
       category,
@@ -512,7 +523,7 @@ export default function App() {
     });
   };
   const searchRows = query.trim()
-    ? rows.filter((r) => matchesExpense(r, query, byAccount.get(r.accountId)))
+    ? rows.filter((r) => matchesEntry(r, query, byAccount.get(r.accountId)))
     : [];
   function editExpense(r) {
     edit({ ...r, value: (r.amount / 100).toFixed(2) });
@@ -548,7 +559,7 @@ export default function App() {
           style={[
             s.dot,
             {
-              backgroundColor: colors[categories.indexOf(r.category)] || muted,
+              backgroundColor: isIncome(r) ? mint : colors[categories.indexOf(r.category)] || muted,
             },
           ]}
         />
@@ -556,6 +567,7 @@ export default function App() {
           <Label numberOfLines={1}>{r.note || r.category}</Label>
           <Label size={13} color={muted}>
             {[
+              isIncome(r) && "Income",
               r.note && r.category,
               byAccount.get(r.accountId)?.name,
               withDate && r.day,
@@ -564,7 +576,7 @@ export default function App() {
               .join(" · ")}
           </Label>
         </View>
-        <Label>{money(r.amount)}</Label>
+        <Label color={isIncome(r) ? mint : "white"}>{isIncome(r) ? "+" : ""}{money(r.amount)}</Label>
         <Label color={muted}>›</Label>
       </Pressable>
     );
@@ -579,9 +591,10 @@ export default function App() {
       id: draft.id || String(Date.now()),
       day: draft.day,
       amount,
+      kind: incomeDraft ? "income" : "expense",
       category: draft.category,
       note: draft.note.trim(),
-      accountId: draft.accountId || null,
+      accountId: eligibleAccounts.some((a) => a.id === draft.accountId) ? draft.accountId : null,
     };
     commit({
       ...data,
@@ -806,14 +819,28 @@ export default function App() {
                       )}
                       {list.map((r) => expenseRow(r))}
                     </Glass>
+                    {homeMenu === "Overview" && (
+                      <>
+                        <View style={[s.row, s.expensesHeading]}>
+                          <Label size={21}>Income</Label>
+                          <Label color={mint}>{money(total(incomeList))}</Label>
+                        </View>
+                        <Glass>
+                          {incomeList.length === 0
+                            ? <Label color={muted}>No income for this day.</Label>
+                            : incomeList.map((r) => expenseRow(r))}
+                        </Glass>
+                      </>
+                    )}
                   </ScrollView>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Add expense"
+                    accessibilityLabel="Add transaction"
                     style={[s.add, { bottom: dockClearance + homeActionGap }]}
                     onPress={() =>
                       edit({
                         day: stamp(day),
+                        kind: "expense",
                         category: "Food",
                         value: "",
                         note: "",
@@ -869,7 +896,17 @@ export default function App() {
                       </Label>
                     </View>
                   </Glass>
-                  <Label size={22}>By category</Label>
+                  <Glass>
+                    <View style={s.row}>
+                      <Label color={muted}>Total income</Label>
+                      <Label color={mint}>{money(periodIncome)}</Label>
+                    </View>
+                    <View style={s.row}>
+                      <Label color={muted}>Net cash flow</Label>
+                      <Label>{money(periodIncome - periodTotal)}</Label>
+                    </View>
+                  </Glass>
+                  <Label size={22}>Spending by category</Label>
                   <Glass>
                     {!breakdown.length && (
                       <Label color={muted}>No expenses in this period.</Label>
@@ -910,9 +947,9 @@ export default function App() {
                     <TextInput
                       keyboardAppearance="dark"
                       selectionColor={mint}
-                      accessibilityLabel="Search expenses"
+                      accessibilityLabel="Search transactions"
                       style={s.input}
-                      placeholder="Search expenses"
+                      placeholder="Search transactions"
                       placeholderTextColor={muted}
                       autoCorrect={false}
                       clearButtonMode="while-editing"
@@ -924,8 +961,8 @@ export default function App() {
                   ListEmptyComponent={
                     <Label color={muted}>
                       {query.trim()
-                        ? "No matching expenses."
-                        : "Search by note, category, date, account, or amount."}
+                        ? "No matching transactions."
+                        : "Search by type, note, category, date, account, or amount."}
                     </Label>
                   }
                   renderItem={({ item }) => expenseRow(item, true)}
@@ -990,7 +1027,7 @@ export default function App() {
                   ))}
                   <Label color={muted} size={13}>
                     Balances are calculated from your starting amounts and
-                    expenses logged in Budgy. No bank connection.
+                    transactions logged in Budgy. No bank connection.
                   </Label>
                 </ScrollView>
               )}
@@ -1074,8 +1111,8 @@ export default function App() {
                           ? "Edit account"
                           : "Add account"
                         : draft?.id
-                          ? "Edit expense"
-                          : "Add expense"}
+                          ? `Edit ${entryLabel}`
+                          : "Add transaction"}
                 </Label>
                 <Button title="Close" onPress={() => !busy && edit(null)} />
               </View>
@@ -1090,7 +1127,7 @@ export default function App() {
                       />
                     </View>
                     <Label size={13} color={muted}>
-                      Applies to expenses and account balances.
+                      Applies to transactions and account balances.
                     </Label>
                   </Glass>
                   <Glass>
@@ -1160,7 +1197,7 @@ export default function App() {
                       Version {config.expo.version}
                     </Label>
                     <Label size={14} color={muted}>
-                      Your expenses and accounts stay on this device.
+                      Your transactions and accounts stay on this device.
                     </Label>
                   </Glass>
                 </>
@@ -1242,13 +1279,39 @@ export default function App() {
               ) : (
                 draft && (
                   <>
+                    {!draft.id && (
+                      <View style={s.wrap}>
+                        {["Expense", "Income"].map((label) => {
+                          const kind = label.toLowerCase();
+                          return (
+                            <Button
+                              key={kind}
+                              title={label}
+                              active={entryLabel === kind}
+                              onPress={() => {
+                                if (entryLabel === kind) return;
+                                edit({
+                                  ...draft,
+                                  kind,
+                                  category: kind === "income" ? incomeCategories[0] : categories[0],
+                                  accountId:
+                                    kind === "income" && byAccount.get(draft.accountId)?.type === credit
+                                      ? null
+                                      : draft.accountId,
+                                });
+                              }}
+                            />
+                          );
+                        })}
+                      </View>
+                    )}
                     <Label color={mint}>
                       {draft.day} · {code}
                     </Label>
                     <TextInput
                       keyboardAppearance="dark"
                       selectionColor={mint}
-                      autoFocus
+                      autoFocus={!!draft.id}
                       accessibilityLabel="Amount"
                       keyboardType="decimal-pad"
                       placeholder="0.00"
@@ -1258,7 +1321,7 @@ export default function App() {
                       onChangeText={(value) => edit({ ...draft, value })}
                     />
                     <View style={s.wrap}>
-                      {categories.map((category) => (
+                      {(incomeDraft ? incomeCategories : categories).map((category) => (
                         <Button
                           key={category}
                           title={category}
@@ -1277,7 +1340,7 @@ export default function App() {
                       value={draft.note}
                       onChangeText={(note) => edit({ ...draft, note })}
                     />
-                    {accounts.length > 0 && (
+                    {eligibleAccounts.length > 0 && (
                       <>
                         <Label>Account</Label>
                         <View style={s.wrap}>
@@ -1286,7 +1349,7 @@ export default function App() {
                             active={!draft.accountId}
                             onPress={() => edit({ ...draft, accountId: null })}
                           />
-                          {accounts.map((a) => (
+                          {eligibleAccounts.map((a) => (
                             <Button
                               key={a.id}
                               title={a.name}
@@ -1301,15 +1364,15 @@ export default function App() {
                     )}
                     <Button
                       active
-                      title={busy ? "Saving…" : "Save expense"}
+                      title={busy ? "Saving…" : `Save ${entryLabel}`}
                       onPress={save}
                     />
                     {draft.id && (
                       <Button
-                        title="Delete expense"
+                        title={`Delete ${entryLabel}`}
                         onPress={() =>
                           Alert.alert(
-                            "Delete expense?",
+                            `Delete ${entryLabel}?`,
                             draft.note || draft.category,
                             [
                               { text: "Cancel" },
