@@ -23,6 +23,7 @@ import {
   KeyboardAvoidingView,
   StyleSheet,
   AppState,
+  Platform,
   Appearance,
   FlatList,
 } from "react-native";
@@ -36,8 +37,8 @@ import {
 import Storage from "@react-native-async-storage/async-storage";
 import config from "./app.json";
 
-const mint = "#76ffda",
-  muted = "#b5bed1",
+const mint = "#cbe754",
+  muted = "#b7bba9",
   key = "budgy.v1";
 const categories = [
   "Food",
@@ -86,9 +87,9 @@ function parseAmount(value) {
   return Math.round(Number(clean) * 100);
 }
 const tabs = ["Home", "Stats", "Search", "Accounts"];
-const dockBottom = 5,
-  homeActionGap = 12,
-  homeActionHeight = 58;
+const dockBottom = 6,
+  homeActionGap = 14,
+  homeActionHeight = 56;
 const dockBorder = 1,
   dockPadding = 5,
   dockGap = 3,
@@ -176,22 +177,22 @@ function GlassSurface({ radius, active = false, native = true }) {
         <GlassView
           colorScheme="dark"
           glassEffectStyle="regular"
-          tintColor={active ? "#174039a6" : "#1721319c"}
+          tintColor={active ? "#3d4b228a" : "#22281ba1"}
           style={style}
         />
       ) : (
         <LinearGradient
           colors={
             active
-              ? ["#3d6e62", "#29493f", "#1b3432"]
-              : ["#3a4d68ed", "#26354aeb", "#1a2637ed"]
+              ? ["#424c29", "#30391f", "#202818"]
+              : ["#333b29ed", "#252c20eb", "#171c15ed"]
           }
           locations={[0, 0.5, 1]}
           style={style}
         />
       )}
       <LinearGradient
-        colors={[active ? "#a9ffe231" : "#eff8ff29", "#ffffff00", "#00000028"]}
+        colors={[active ? "#d9ed7a2b" : "#f8ffe01a", "#ffffff00", "#00000028"]}
         style={style}
       />
       <View style={[style, s.specular, active && s.activeSpecular]} />
@@ -269,7 +270,7 @@ function TabItem({ name, selected, measured, onSelect }) {
     return () => jiggle.stopAnimation();
   }, [jiggle, motion]);
 
-  const color = selected ? mint : "#e2e9f4";
+  const color = selected ? "#11140d" : "#c1c3b7";
   const iconMotion = motion
     ? {
         transform: [
@@ -301,15 +302,22 @@ function TabItem({ name, selected, measured, onSelect }) {
         }
         onSelect(name);
       }}
-      style={[s.tab, !measured && selected && s.selectedTab]}
+      style={s.tab}
     >
-      <Animated.View pointerEvents="none" style={iconMotion}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          s.tabIconPlate,
+          iconMotion,
+          !measured && selected && s.selectedTab,
+        ]}
+      >
         <TabIcon name={name} color={color} />
       </Animated.View>
       <Text
         numberOfLines={1}
         maxFontSizeMultiplier={1.25}
-        style={[s.tabLabel, { color }]}
+        style={[s.tabLabel, { color: selected ? "#f7f8ef" : "#c1c3b7" }]}
       >
         {name}
       </Text>
@@ -327,7 +335,7 @@ function Button({ title, onPress, active = false, label, style }) {
       style={[s.button, style]}
     >
       <GlassSurface radius={26} active={active} />
-      <Label color={active ? mint : "#f4f7fc"}>{title}</Label>
+      <Label color={active ? mint : "#f4f6e9"}>{title}</Label>
     </Pressable>
   );
 }
@@ -335,7 +343,7 @@ function Glass({ children }) {
   return (
     <BlurView intensity={44} tint="dark" style={s.glass}>
       <LinearGradient
-        colors={["#ffffff20", "#ffffff05"]}
+        colors={["#e0e9b915", "#e0e9b906"]}
         style={{ padding: 19, gap: 14 }}
       >
         {children}
@@ -357,6 +365,14 @@ export default function App() {
   const [progress] = useState(() => new Animated.Value(1));
   const [indicator] = useState(() => new Animated.Value(0));
   const previousTab = useRef(tab);
+  const homeScroll = useRef(null);
+  const [homeMenu, setHomeMenu] = useState("Overview");
+  function switchTab(next) {
+    if (next === tab) return;
+    Keyboard.dismiss();
+    if (next === "Home") setHomeMenu("Overview");
+    setTab(next);
+  }
   const activeIndex = tabs.indexOf(tab);
   const dockClearance = dock.height + dockBottom;
   const cellWidth =
@@ -419,7 +435,7 @@ export default function App() {
     }
   }
   useEffect(() => {
-    Appearance.setColorScheme("dark");
+    if (Platform.OS !== "web") Appearance.setColorScheme("dark");
     load();
     const refresh = () => setToday(new Date());
     const timer = setInterval(refresh, 30000),
@@ -454,8 +470,9 @@ export default function App() {
   const items = (d) => rows.filter((r) => r.day === stamp(d));
   const list = items(day);
   const week = Array.from({ length: 7 }, (_, i) => shift(day, i - 6));
-  const amounts = week.map((d) => total(items(d))),
-    peak = Math.max(1, ...amounts);
+  const amounts = week.map((d) => total(items(d)));
+  const weekTotal = amounts.reduce((sum, amount) => sum + amount, 0);
+  const peak = Math.max(1, ...amounts);
   const pretty = (d) =>
     d.toLocaleDateString("en-US", {
       month: "short",
@@ -575,27 +592,23 @@ export default function App() {
     <MotionContext.Provider value={motion}>
       <LinearGradient
         style={{ flex: 1 }}
-        colors={["#111c26", "#090f17", "#05080e"]}
+        colors={["#252c13", "#12170d", "#080b08"]}
       >
         <StatusBar barStyle="light-content" />
-        <View
-          style={{
-            position: "absolute",
-            top: 120,
-            right: -85,
-            width: 240,
-            height: 240,
-            borderRadius: 130,
-            backgroundColor: "#547c9e24",
-          }}
-        />
+        <View pointerEvents="none" style={s.ambientGlow} />
+        <View pointerEvents="none" style={s.ambientGlowLow} />
         <SafeAreaView style={s.body}>
           <View style={s.body} pointerEvents="box-none">
             <View style={[s.row, s.header]}>
-              <Label size={31} style={{ letterSpacing: -1.4 }}>
-                {tab === "Home" ? "Budgy" : tab}
-                <Text style={{ color: mint }}>.</Text>
-              </Label>
+              <View style={s.headerTitle}>
+                <View style={s.brandMark} accessible={false}>
+                  <Text style={s.brandLetter}>B</Text>
+                  <View style={s.brandDot} />
+                </View>
+                <Label size={24} style={{ letterSpacing: -0.65 }}>
+                  {tab === "Home" ? "Budgy" : tab}
+                </Label>
+              </View>
               <Button
                 title="⚙"
                 label="Settings"
@@ -606,6 +619,8 @@ export default function App() {
               {tab === "Home" && (
                 <>
                   <ScrollView
+                    ref={homeScroll}
+                    showsVerticalScrollIndicator={false}
                     style={s.body}
                     contentContainerStyle={[
                       s.stack,
@@ -615,85 +630,174 @@ export default function App() {
                       },
                     ]}
                   >
-                    <Glass>
-                      <View style={s.row}>
-                        <Button
-                          title="‹"
-                          label="Previous day"
-                          onPress={() => setDate(shift(day, -1))}
-                        />
-                        <Pressable onPress={() => setDate(null)}>
-                          <Label color={mint}>
-                            {current ? "Today · " : ""}
-                            {pretty(day)}
-                          </Label>
-                        </Pressable>
-                        <Button
-                          title="›"
-                          label="Next day"
-                          style={{ opacity: current ? 0.25 : 1 }}
-                          onPress={() => !current && setDate(shift(day, 1))}
-                        />
-                      </View>
-                      <Label color={muted} size={14}>
-                        Daily spending
-                      </Label>
-                      <Text
-                        adjustsFontSizeToFit
-                        numberOfLines={1}
-                        style={{
-                          color: "white",
-                          fontSize: 46,
-                          fontWeight: "700",
-                          letterSpacing: -1.6,
-                        }}
-                      >
-                        {money(total(list))}
-                      </Text>
-                      <View style={s.row}>
-                        {week.map((d, i) => (
-                          <Pressable
-                            key={stamp(d)}
-                            accessibilityLabel={
-                              pretty(d) + " " + money(amounts[i])
-                            }
-                            onPress={() => setDate(d)}
-                            style={{
-                              flex: 1,
-                              alignItems: "center",
-                              justifyContent: "flex-end",
-                              height: 92,
-                              gap: 9,
-                            }}
-                          >
-                            <View
-                              style={{
-                                height: Math.max(4, (64 * amounts[i]) / peak),
-                                width: 18,
-                                borderRadius: 10,
-                                backgroundColor: i === 6 ? mint : "#99baff88",
+                    <View style={s.topMenu}>
+                      {["Overview", "Expenses", "Trends", "Accounts"].map(
+                        (label) => {
+                          const selected = label === homeMenu;
+                          return (
+                            <Pressable
+                              key={label}
+                              accessibilityRole="button"
+                              accessibilityLabel={
+                                label === "Accounts" ? "Open accounts" : label
+                              }
+                              accessibilityState={{ selected }}
+                              style={[s.menuCell, selected && s.menuCellActive]}
+                              onPress={() => {
+                                if (
+                                  label === "Trends" ||
+                                  label === "Accounts"
+                                ) {
+                                  switchTab(
+                                    label === "Trends" ? "Stats" : "Accounts",
+                                  );
+                                  return;
+                                }
+                                setHomeMenu(label);
+                                homeScroll.current?.scrollTo({
+                                  y: 0,
+                                  animated: motion,
+                                });
                               }}
-                            />
-                            <Label size={12} color={i === 6 ? mint : muted}>
-                              {d.toLocaleDateString("en-US", {
-                                weekday: "short",
-                              })}
+                            >
+                              <Text
+                                numberOfLines={1}
+                                maxFontSizeMultiplier={1.25}
+                                style={[
+                                  s.menuText,
+                                  selected && s.menuTextActive,
+                                ]}
+                              >
+                                {label}
+                              </Text>
+                            </Pressable>
+                          );
+                        },
+                      )}
+                    </View>
+                    {homeMenu === "Overview" && (
+                      <>
+                        <View style={s.hero}>
+                          <Label color={muted} size={15}>
+                            Daily spending
+                          </Label>
+                          <Text
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.42}
+                            numberOfLines={1}
+                            style={s.heroAmount}
+                          >
+                            {money(total(list))}
+                          </Text>
+                          <View style={s.heroDate}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="Previous day"
+                              style={s.dateArrow}
+                              onPress={() => setDate(shift(day, -1))}
+                            >
+                              <Label size={22}>‹</Label>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="Return to today"
+                              style={s.datePill}
+                              onPress={() => setDate(null)}
+                            >
+                              <Label size={13} color="#17200a">
+                                {current ? "Today" : pretty(day)}
+                              </Label>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="Next day"
+                              disabled={current}
+                              accessibilityState={{ disabled: current }}
+                              style={[s.dateArrow, current && s.disabled]}
+                              onPress={() => setDate(shift(day, 1))}
+                            >
+                              <Label size={22}>›</Label>
+                            </Pressable>
+                          </View>
+                        </View>
+                        <View style={s.timeline}>
+                          <View style={s.timelineHeading}>
+                            <Label size={13}>Last 7 days</Label>
+                            <Label size={12} color={muted}>
+                              {pretty(day)}
                             </Label>
-                          </Pressable>
-                        ))}
-                      </View>
-                      <View style={s.row}>
-                        <Label color={muted} size={14}>
-                          7-day total
-                        </Label>
-                        <Label>
-                          {money(amounts.reduce((a, b) => a + b, 0))}
-                        </Label>
-                      </View>
-                    </Glass>
-                    <View style={s.row}>
-                      <Label size={22}>Expenses</Label>
-                      {!current && (
+                          </View>
+                          <View style={s.timelineCells}>
+                            <View pointerEvents="none" style={s.timelineRail} />
+                            {week.map((d, i) => {
+                              const selected = i === week.length - 1;
+                              return (
+                                <Pressable
+                                  key={stamp(d)}
+                                  accessibilityRole="button"
+                                  accessibilityState={{ selected }}
+                                  accessibilityLabel={
+                                    pretty(d) + " " + money(amounts[i])
+                                  }
+                                  onPress={() => setDate(d)}
+                                  style={s.timelineDay}
+                                >
+                                  <View
+                                    style={[
+                                      s.timelineDot,
+                                      {
+                                        width: selected
+                                          ? 22
+                                          : 6 + (10 * amounts[i]) / peak,
+                                        opacity:
+                                          selected || amounts[i] > 0 ? 1 : 0.48,
+                                        backgroundColor: selected
+                                          ? "#f8faec"
+                                          : amounts[i] > 0
+                                            ? mint
+                                            : "#a5a895",
+                                      },
+                                    ]}
+                                  />
+                                  <Label
+                                    size={11}
+                                    color={selected ? "#f5f6ee" : muted}
+                                  >
+                                    {d.toLocaleDateString("en-US", {
+                                      weekday: "short",
+                                    })}
+                                  </Label>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        </View>
+                        <View style={s.summary}>
+                          {[
+                            ["7-day total", money(weekTotal)],
+                            ["Daily avg.", money(weekTotal / 7)],
+                            ["Expenses", String(list.length)],
+                          ].map(([label, value]) => (
+                            <View key={label} style={s.summaryCard}>
+                              <Label size={12} color={muted} numberOfLines={1}>
+                                {label}
+                              </Label>
+                              <Text
+                                adjustsFontSizeToFit
+                                minimumFontScale={0.62}
+                                numberOfLines={1}
+                                style={s.summaryValue}
+                              >
+                                {value}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+                      </>
+                    )}
+                    <View style={[s.row, s.expensesHeading]}>
+                      <Label size={21}>Expenses</Label>
+                      {homeMenu === "Expenses" && !current && (
                         <Button title="Today" onPress={() => setDate(null)} />
                       )}
                     </View>
@@ -715,9 +819,9 @@ export default function App() {
                       {list.map((r) => expenseRow(r))}
                     </Glass>
                   </ScrollView>
-                  <Button
-                    active
-                    title="＋  Add expense"
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Add expense"
                     style={[s.add, { bottom: dockClearance + homeActionGap }]}
                     onPress={() =>
                       edit({
@@ -730,7 +834,9 @@ export default function App() {
                           : null,
                       })
                     }
-                  />
+                  >
+                    <Text style={s.addPlus}>+</Text>
+                  </Pressable>
                 </>
               )}
               {tab === "Stats" && (
@@ -926,7 +1032,9 @@ export default function App() {
                       s.indicator,
                       s.selectedTab,
                       {
-                        width: cellWidth,
+                        width: Math.min(51, cellWidth),
+                        left:
+                          dockInset + (cellWidth - Math.min(51, cellWidth)) / 2,
                         transform: [
                           {
                             translateX: indicator.interpolate({
@@ -941,9 +1049,7 @@ export default function App() {
                         ],
                       },
                     ]}
-                  >
-                    <GlassSurface radius={28} active native={false} />
-                  </Animated.View>
+                  />
                 )}
                 {tabs.map((name) => (
                   <TabItem
@@ -951,11 +1057,7 @@ export default function App() {
                     name={name}
                     selected={name === tab}
                     measured={measured}
-                    onSelect={(next) => {
-                      if (next === tab) return;
-                      Keyboard.dismiss();
-                      setTab(next);
-                    }}
+                    onSelect={switchTab}
                   />
                 ))}
               </View>
@@ -1248,9 +1350,155 @@ export default function App() {
   );
 }
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#0a1018" },
+  page: { flex: 1, backgroundColor: "#11150d" },
   body: { flex: 1 },
   header: { paddingHorizontal: 19, paddingTop: 8, paddingBottom: 2 },
+  headerTitle: { flexDirection: "row", alignItems: "center", gap: 11 },
+  brandMark: {
+    width: 43,
+    height: 43,
+    backgroundColor: "#f7f8ee",
+    borderRadius: 15,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  brandLetter: {
+    color: "#161b10",
+    fontSize: 25,
+    fontWeight: "800",
+    marginRight: 3,
+  },
+  brandDot: {
+    position: "absolute",
+    right: 8,
+    bottom: 10,
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: "#748820",
+  },
+  ambientGlow: {
+    position: "absolute",
+    top: 3,
+    right: -85,
+    width: 308,
+    height: 325,
+    borderRadius: 180,
+    backgroundColor: "#a0ad3020",
+    transform: [{ rotate: "-12deg" }],
+  },
+  ambientGlowLow: {
+    position: "absolute",
+    top: 285,
+    left: -130,
+    width: 360,
+    height: 335,
+    borderRadius: 190,
+    backgroundColor: "#82972b13",
+  },
+  topMenu: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 2,
+    padding: 3,
+    borderRadius: 27,
+    backgroundColor: "#181d13b3",
+    borderWidth: 1,
+    borderColor: "#d9e1aa1b",
+  },
+  menuCell: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 2,
+  },
+  menuCellActive: {
+    backgroundColor: "#dfe9c31f",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#dfe9c32a",
+  },
+  menuText: { fontSize: 12, color: muted, fontWeight: "600" },
+  menuTextActive: { color: "#f8faec", fontWeight: "700" },
+  hero: { alignItems: "center", paddingVertical: 9, gap: 5 },
+  heroAmount: {
+    alignSelf: "stretch",
+    textAlign: "center",
+    color: "#fafbf1",
+    fontSize: 75,
+    fontWeight: "500",
+    letterSpacing: -5,
+    fontVariant: ["tabular-nums"],
+  },
+  heroDate: { flexDirection: "row", gap: 9, alignItems: "center" },
+  dateArrow: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  disabled: { opacity: 0.25 },
+  datePill: {
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    backgroundColor: mint,
+    borderRadius: 15,
+  },
+  timeline: {
+    borderRadius: 24,
+    padding: 14,
+    backgroundColor: "#181e13c9",
+    borderWidth: 1,
+    borderColor: "#dce3b91c",
+    gap: 3,
+  },
+  timelineHeading: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 3,
+  },
+  timelineCells: { flexDirection: "row", position: "relative" },
+  timelineRail: {
+    position: "absolute",
+    left: "7%",
+    right: "7%",
+    height: 6,
+    top: 12,
+    borderRadius: 4,
+    backgroundColor: "#bad18d33",
+  },
+  timelineDay: {
+    minHeight: 44,
+    flex: 1,
+    minWidth: 0,
+    alignItems: "center",
+    paddingTop: 11,
+    gap: 6,
+  },
+  timelineDot: { height: 8, borderRadius: 5 },
+  summary: { flexDirection: "row", gap: 7 },
+  summaryCard: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 12,
+    paddingHorizontal: 9,
+    gap: 5,
+    borderRadius: 19,
+    backgroundColor: "#242a19ac",
+    borderWidth: 1,
+    borderColor: "#d6e3b21c",
+  },
+  summaryValue: {
+    color: "#f8faee",
+    fontSize: 18,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  expensesHeading: { paddingHorizontal: 2 },
   dockPosition: {
     position: "absolute",
     left: 15,
@@ -1265,10 +1513,10 @@ const s = StyleSheet.create({
     padding: dockPadding,
     gap: dockGap,
     borderRadius: 34,
-    backgroundColor: "#27354bd9",
+    backgroundColor: "#171b13ee",
     borderWidth: dockBorder,
-    borderColor: "#8da6c085",
-    borderTopColor: "#bad0eaa8",
+    borderColor: "#c2c9a734",
+    borderTopColor: "#e3e7c84b",
     shadowColor: "#000000",
     shadowOpacity: 0.6,
     shadowRadius: 17,
@@ -1287,12 +1535,19 @@ const s = StyleSheet.create({
   },
   indicator: {
     position: "absolute",
-    top: dockInset,
-    bottom: dockInset,
+    top: dockInset + 6,
+    height: 31,
     left: dockInset,
-    borderRadius: 28,
+    borderRadius: 18,
   },
-  selectedTab: { backgroundColor: "#294c48" },
+  tabIconPlate: {
+    width: 51,
+    height: 31,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  selectedTab: { backgroundColor: "#fbfcf4" },
   tabLabel: { fontSize: 11, fontWeight: "700", textAlign: "center" },
   tabIcon: { width: 24, height: 22 },
   homeRoof: {
@@ -1374,11 +1629,11 @@ const s = StyleSheet.create({
   surfaceClip: { overflow: "hidden" },
   specular: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#dcecff46",
-    borderTopColor: "#ebf5ff72",
-    borderBottomColor: "#83a1bd38",
+    borderColor: "#e6edcc3a",
+    borderTopColor: "#f5fad452",
+    borderBottomColor: "#b8c2a127",
   },
-  activeSpecular: { borderColor: "#9bffe04a", borderTopColor: "#bbffea72" },
+  activeSpecular: { borderColor: "#e3f48454", borderTopColor: "#e9fa9b6b" },
   dot: { width: 10, height: 10, borderRadius: 5 },
   expenseRow: { paddingVertical: 6 },
   track: {
@@ -1406,25 +1661,36 @@ const s = StyleSheet.create({
   },
   glass: {
     borderWidth: 1,
-    borderColor: "#ffffff34",
-    borderTopColor: "#ffffff66",
-    borderRadius: 30,
+    borderColor: "#e1e9b626",
+    borderTopColor: "#e1e9b63a",
+    borderRadius: 24,
     overflow: "hidden",
   },
   add: {
     position: "absolute",
-    left: 19,
-    right: 19,
+    right: 21,
+    width: homeActionHeight,
     height: homeActionHeight,
-    shadowColor: mint,
-    shadowOpacity: 0.2,
-    shadowRadius: 16,
+    borderRadius: homeActionHeight / 2,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#fbfcf5",
+    shadowColor: "#060703",
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.55,
+    shadowRadius: 12,
+  },
+  addPlus: {
+    color: "#171c10",
+    fontSize: 35,
+    fontWeight: "400",
+    lineHeight: 39,
   },
   input: {
     color: "white",
-    backgroundColor: "#111b27",
+    backgroundColor: "#202619",
     borderWidth: 1,
-    borderColor: "#52678251",
+    borderColor: "#c9d39c38",
     borderRadius: 18,
     padding: 16,
     fontSize: 18,
