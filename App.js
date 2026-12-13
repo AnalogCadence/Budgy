@@ -866,7 +866,7 @@ export default function App() {
             <View style={[s.row, s.header, tablet && s.tabletHeader]}>
               <View style={s.headerTitle}>
                 <Image
-                  source={require("./assets/Budgy-Icon-Dark.png")}
+                  source={require("./assets/Budgy-Icon-Header.png")}
                   style={s.brandMark}
                   accessible={false}
                 />

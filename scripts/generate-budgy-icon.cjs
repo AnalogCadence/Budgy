@@ -23,7 +23,7 @@ function chunk(name, data) {
   out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, out.length - 4);
   return out;
 }
-function draw(dark) {
+function draw(dark, header = false) {
   const stride = size * 3 + 1;
   const raw = Buffer.alloc(stride * size);
   for (let y = 0; y < size; y++) {
@@ -31,8 +31,8 @@ function draw(dark) {
     for (let x = 0; x < size; x++) {
       const nx = (x + 0.5) / size;
       const glow = 8 * Math.max(0, 1 - Math.hypot(nx - 0.39, ny - 0.20) / 0.86);
-      const shade = Math.round((dark ? 13 : 20) + glow);
-      const rgb = [shade, shade, shade + 1];
+      const shade = header ? 48 : Math.round((dark ? 13 : 20) + glow);
+      const rgb = [shade, shade, shade + (header ? 3 : 1)];
       for (const [cx, top, color] of bars) {
         const bottom = 0.758;
         const radius = 0.043;
@@ -60,3 +60,4 @@ function draw(dark) {
 for (const [name, dark] of [['Budgy-Icon.png', false], ['Budgy-Icon-Dark.png', true]]) {
   fs.writeFileSync(path.join(__dirname,'..','assets',name), draw(dark));
 }
+fs.writeFileSync(path.join(__dirname, "..", "assets", "Budgy-Icon-Header.png"), draw(false, true));
