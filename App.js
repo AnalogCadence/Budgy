@@ -53,7 +53,7 @@ const syncPrompts = {
   "conflicting-edits": "The same records changed on both devices. Nothing was overwritten. Sync is paused to protect your records.",
 };
 
-const mint = "#cbe754",
+const mint = require("./theme.json").accent,
   muted = "#b9b9bf",
   key = "budgy.v1";
 const categories = [
@@ -373,7 +373,7 @@ function TabItem({ name, selected, measured, onSelect, labelColor }) {
       <Text
         numberOfLines={1}
         maxFontSizeMultiplier={1.25}
-        style={[s.tabLabel, { color: labelColor ?? (selected ? "#f7f7f9" : "#d0d0d6") }]}
+        style={[s.tabLabel, { color: selected ? mint : (labelColor ?? "#d0d0d6") }]}
       >
         {name}
       </Text>
@@ -1814,7 +1814,7 @@ const s = StyleSheet.create({
     borderColor: "#ededf32a",
   },
   menuText: { fontSize: 12, color: muted, fontWeight: "600" },
-  menuTextActive: { color: "#f8f8fa", fontWeight: "700" },
+  menuTextActive: { color: mint, fontWeight: "700" },
   hero: { alignItems: "center", padding: 14, gap: 5 },
   heroAmount: {
     alignSelf: "stretch",
