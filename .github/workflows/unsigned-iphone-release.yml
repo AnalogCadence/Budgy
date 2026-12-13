@@ -85,6 +85,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: verified-budgy-ipa
@@ -106,7 +110,25 @@ jobs:
             echo "Release already exists; no asset will be overwritten. Inspect it before retrying."
             gh release view "$VERSION_TAG" --repo "$repo" --json assets --jq '.assets[].name' | grep -Fx "$filename"
           else
+            # Annotated tags supply user-facing notes; otherwise use this version’s commits.
+            tag_ref="refs/tags/$VERSION_TAG"
+            changes=""
+            if [[ "$(git cat-file -t "$tag_ref")" == tag ]]; then
+              changes="$(git for-each-ref --format='%(contents:subject)%0a%(contents:body)' "$tag_ref")"
+            fi
+            if [[ -z "${changes//[[:space:]]/}" ]]; then
+              previous="$(git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' --abbrev=0 HEAD^ 2>/dev/null || true)"
+              range=HEAD
+              if [[ -n "$previous" ]]; then range="$previous..HEAD"; fi
+              changes="$(git log --no-merges --format='- %s' "$range")"
+            fi
+            {
+              printf '%s\n' 'Unsigned iPhone build. Sign before sideloading. Includes standard and Dark iPhone icons.'
+              if [[ -n "${changes//[[:space:]]/}" ]]; then
+                printf '\n### What changed\n\n%s\n' "$changes"
+              fi
+            } > "$RUNNER_TEMP/budgy-release-notes.md"
             gh release create "$VERSION_TAG" "dist/$filename" --repo "$repo" --verify-tag --prerelease \
               --title "Budgy $display (unsigned)" \
-              --notes 'Unsigned iPhone build. Sign before sideloading. Includes standard and Dark iPhone icons.'
+              --notes-file "$RUNNER_TEMP/budgy-release-notes.md"
           fi
