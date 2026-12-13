@@ -1,8 +1,18 @@
-import React, { useEffect, useState } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   View,
   Text,
-  Pressable,
+  Pressable as NativePressable,
+  AccessibilityInfo,
+  Animated,
+  Easing,
   ScrollView,
   Modal,
   TextInput,
@@ -79,6 +89,10 @@ const tabs = ["Home", "Stats", "Search", "Accounts"];
 const dockBottom = 5,
   homeActionGap = 12,
   homeActionHeight = 58;
+const dockBorder = 1,
+  dockPadding = 5,
+  dockGap = 3,
+  dockInset = dockBorder + dockPadding;
 
 function TabIcon({ name, color }) {
   return (
@@ -184,6 +198,125 @@ function GlassSurface({ radius, active = false, native = true }) {
     </View>
   );
 }
+const MotionContext = createContext(false);
+const AnimatedPressable = Animated.createAnimatedComponent(NativePressable);
+
+function useMotionAllowed() {
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let receivedEvent = false;
+    const sub = AccessibilityInfo.addEventListener(
+      "reduceMotionChanged",
+      (reduce) => {
+        receivedEvent = true;
+        if (active) setAllowed(!reduce);
+      },
+    );
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((reduce) => {
+        if (active && !receivedEvent) setAllowed(!reduce);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, []);
+  return allowed;
+}
+
+function animate(value, toValue, duration) {
+  const animation = Animated.timing(value, {
+    toValue,
+    duration,
+    easing: Easing.out(Easing.cubic),
+    useNativeDriver: true,
+    isInteraction: false,
+  });
+  animation.start();
+  return animation;
+}
+
+function Pressable({ style, onPressIn, onPressOut, ...props }) {
+  const motion = useContext(MotionContext);
+  const [scale] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    if (!motion) scale.setValue(1);
+    return () => scale.stopAnimation();
+  }, [motion, scale]);
+  return (
+    <AnimatedPressable
+      {...props}
+      style={[style, { transform: [{ scale }] }]}
+      onPressIn={(event) => {
+        if (motion) animate(scale, 0.96, 95);
+        onPressIn?.(event);
+      }}
+      onPressOut={(event) => {
+        if (motion) animate(scale, 1, 180);
+        onPressOut?.(event);
+      }}
+    />
+  );
+}
+
+function TabItem({ name, selected, measured, onSelect }) {
+  const motion = useContext(MotionContext);
+  const [jiggle] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    if (!motion) jiggle.setValue(1);
+    return () => jiggle.stopAnimation();
+  }, [jiggle, motion]);
+
+  const color = selected ? mint : "#e2e9f4";
+  const iconMotion = motion
+    ? {
+        transform: [
+          {
+            rotate: jiggle.interpolate({
+              inputRange: [0, 0.25, 0.55, 0.78, 1],
+              outputRange: ["0deg", "-10deg", "8deg", "-4deg", "0deg"],
+            }),
+          },
+          {
+            scale: jiggle.interpolate({
+              inputRange: [0, 0.32, 1],
+              outputRange: [1, 1.12, 1],
+            }),
+          },
+        ],
+      }
+    : null;
+
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityLabel={name}
+      accessibilityState={{ selected }}
+      onPress={() => {
+        if (motion) {
+          jiggle.setValue(0);
+          animate(jiggle, 1, 340);
+        }
+        onSelect(name);
+      }}
+      style={[s.tab, !measured && selected && s.selectedTab]}
+    >
+      <Animated.View pointerEvents="none" style={iconMotion}>
+        <TabIcon name={name} color={color} />
+      </Animated.View>
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.25}
+        style={[s.tabLabel, { color }]}
+      >
+        {name}
+      </Text>
+    </Pressable>
+  );
+}
+
 function Button({ title, onPress, active = false, label, style }) {
   return (
     <Pressable
@@ -191,7 +324,7 @@ function Button({ title, onPress, active = false, label, style }) {
       accessibilityLabel={label || title}
       accessibilityState={active ? { selected: true } : undefined}
       onPress={onPress}
-      style={({ pressed }) => [s.button, style, pressed && s.pressed]}
+      style={[s.button, style]}
     >
       <GlassSurface radius={26} active={active} />
       <Label color={active ? mint : "#f4f7fc"}>{title}</Label>
@@ -219,8 +352,53 @@ export default function App() {
   const [tab, setTab] = useState("Home"),
     [query, setQuery] = useState(""),
     [range, setRange] = useState(30);
-  const [dockHeight, setDockHeight] = useState(64);
-  const dockClearance = dockHeight + dockBottom;
+  const motion = useMotionAllowed();
+  const [dock, setDock] = useState({ width: 0, height: 66 });
+  const [progress] = useState(() => new Animated.Value(1));
+  const [indicator] = useState(() => new Animated.Value(0));
+  const previousTab = useRef(tab);
+  const activeIndex = tabs.indexOf(tab);
+  const dockClearance = dock.height + dockBottom;
+  const cellWidth =
+    (dock.width - 2 * dockInset - (tabs.length - 1) * dockGap) / tabs.length;
+  const measured = cellWidth > 0;
+  const screenStyle = motion
+    ? {
+        opacity: progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0.6, 1],
+        }),
+        transform: [
+          {
+            translateY: progress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [7, 0],
+            }),
+          },
+        ],
+      }
+    : null;
+
+  useLayoutEffect(() => {
+    const changed = previousTab.current !== tab;
+    previousTab.current = tab;
+    if (!motion) {
+      indicator.setValue(activeIndex);
+      progress.setValue(1);
+    } else if (changed) {
+      progress.setValue(0);
+      animate(progress, 1, 205);
+      animate(indicator, activeIndex, 230);
+    }
+  }, [activeIndex, indicator, motion, progress, tab]);
+  useEffect(
+    () => () => {
+      progress.stopAnimation();
+      indicator.stopAnimation();
+    },
+    [indicator, progress],
+  );
+
   async function load() {
     try {
       const raw = await Storage.getItem(key);
@@ -394,648 +572,679 @@ export default function App() {
     });
   }
   return (
-    <LinearGradient
-      style={{ flex: 1 }}
-      colors={["#111c26", "#090f17", "#05080e"]}
-    >
-      <StatusBar barStyle="light-content" />
-      <View
-        style={{
-          position: "absolute",
-          top: 120,
-          right: -85,
-          width: 240,
-          height: 240,
-          borderRadius: 130,
-          backgroundColor: "#547c9e24",
-        }}
-      />
-      <SafeAreaView style={s.body}>
-        <View style={s.body} pointerEvents="box-none">
-          <View style={[s.row, s.header]}>
-            <Label size={31} style={{ letterSpacing: -1.4 }}>
-              {tab === "Home" ? "Budgy" : tab}
-              <Text style={{ color: mint }}>.</Text>
-            </Label>
-            <Button
-              title="⚙"
-              label="Settings"
-              onPress={() => edit({ settings: true })}
-            />
-          </View>
-          {tab === "Home" && (
-            <>
-              <ScrollView
-                style={s.body}
-                contentContainerStyle={[
-                  s.stack,
-                  {
-                    paddingBottom:
-                      dockClearance + homeActionGap + homeActionHeight + 18,
-                  },
-                ]}
-              >
-                <Glass>
-                  <View style={s.row}>
-                    <Button
-                      title="‹"
-                      label="Previous day"
-                      onPress={() => setDate(shift(day, -1))}
-                    />
-                    <Pressable onPress={() => setDate(null)}>
-                      <Label color={mint}>
-                        {current ? "Today · " : ""}
-                        {pretty(day)}
-                      </Label>
-                    </Pressable>
-                    <Button
-                      title="›"
-                      label="Next day"
-                      style={{ opacity: current ? 0.25 : 1 }}
-                      onPress={() => !current && setDate(shift(day, 1))}
-                    />
-                  </View>
-                  <Label color={muted} size={14}>
-                    Daily spending
-                  </Label>
-                  <Text
-                    adjustsFontSizeToFit
-                    numberOfLines={1}
-                    style={{
-                      color: "white",
-                      fontSize: 46,
-                      fontWeight: "700",
-                      letterSpacing: -1.6,
-                    }}
-                  >
-                    {money(total(list))}
-                  </Text>
-                  <View style={s.row}>
-                    {week.map((d, i) => (
-                      <Pressable
-                        key={stamp(d)}
-                        accessibilityLabel={pretty(d) + " " + money(amounts[i])}
-                        onPress={() => setDate(d)}
-                        style={{
-                          flex: 1,
-                          alignItems: "center",
-                          justifyContent: "flex-end",
-                          height: 92,
-                          gap: 9,
-                        }}
-                      >
-                        <View
-                          style={{
-                            height: Math.max(4, (64 * amounts[i]) / peak),
-                            width: 18,
-                            borderRadius: 10,
-                            backgroundColor: i === 6 ? mint : "#99baff88",
-                          }}
-                        />
-                        <Label size={12} color={i === 6 ? mint : muted}>
-                          {d.toLocaleDateString("en-US", { weekday: "short" })}
-                        </Label>
-                      </Pressable>
-                    ))}
-                  </View>
-                  <View style={s.row}>
-                    <Label color={muted} size={14}>
-                      7-day total
-                    </Label>
-                    <Label>{money(amounts.reduce((a, b) => a + b, 0))}</Label>
-                  </View>
-                </Glass>
-                <View style={s.row}>
-                  <Label size={22}>Expenses</Label>
-                  {!current && (
-                    <Button title="Today" onPress={() => setDate(null)} />
-                  )}
-                </View>
-                <Glass>
-                  {!list.length && (
-                    <View
-                      style={{
-                        alignItems: "center",
-                        paddingVertical: 18,
-                        gap: 8,
-                      }}
-                    >
-                      <Label size={20}>No expenses yet</Label>
-                      <Label color={muted} size={14}>
-                        Add a purchase to start tracking.
-                      </Label>
-                    </View>
-                  )}
-                  {list.map((r) => expenseRow(r))}
-                </Glass>
-              </ScrollView>
-              <Button
-                active
-                title="＋  Add expense"
-                style={[s.add, { bottom: dockClearance + homeActionGap }]}
-                onPress={() =>
-                  edit({
-                    day: stamp(day),
-                    category: "Food",
-                    value: "",
-                    note: "",
-                    accountId: byAccount.has(data.defaultAccountId)
-                      ? data.defaultAccountId
-                      : null,
-                  })
-                }
-              />
-            </>
-          )}
-          {tab === "Stats" && (
-            <ScrollView
-              style={s.body}
-              contentContainerStyle={[
-                s.stack,
-                { paddingBottom: dockClearance + 18 },
-              ]}
-            >
-              <View style={s.wrap}>
-                {[7, 30].map((n) => (
-                  <Button
-                    key={n}
-                    title={`${n} days`}
-                    active={range === n}
-                    onPress={() => setRange(n)}
-                  />
-                ))}
-              </View>
-              <Glass>
-                <Label size={14} color={muted}>
-                  Total spending
-                </Label>
-                <Label size={38}>{money(periodTotal)}</Label>
-                <Label color={muted}>
-                  {period.length} {period.length === 1 ? "expense" : "expenses"}
-                </Label>
-              </Glass>
-              <Glass>
-                <View style={s.row}>
-                  <Label color={muted}>Daily average</Label>
-                  <Label>{money(Math.round(periodTotal / range))}</Label>
-                </View>
-                <View style={s.row}>
-                  <Label color={muted}>Highest-spend day</Label>
-                  <Label>
-                    {biggestDay
-                      ? `${dateLabel(biggestDay[0])} · ${money(biggestDay[1])}`
-                      : "—"}
-                  </Label>
-                </View>
-              </Glass>
-              <Label size={22}>By category</Label>
-              <Glass>
-                {!breakdown.length && (
-                  <Label color={muted}>No expenses in this period.</Label>
-                )}
-                {breakdown.map(({ category, color, amount }) => (
-                  <View key={category} style={{ gap: 7 }}>
-                    <View style={s.row}>
-                      <Label>{category}</Label>
-                      <Label>{money(amount)}</Label>
-                    </View>
-                    <View style={s.track}>
-                      <View
-                        style={[
-                          s.fill,
-                          {
-                            backgroundColor: color,
-                            width: `${(100 * amount) / periodTotal}%`,
-                          },
-                        ]}
-                      />
-                    </View>
-                  </View>
-                ))}
-              </Glass>
-            </ScrollView>
-          )}
-          {tab === "Search" && (
-            <FlatList
-              style={s.body}
-              contentContainerStyle={[
-                s.stack,
-                { paddingBottom: dockClearance + 18 },
-              ]}
-              keyboardShouldPersistTaps="handled"
-              data={searchRows}
-              keyExtractor={(r) => r.id}
-              ListHeaderComponent={
-                <TextInput
-                  keyboardAppearance="dark"
-                  selectionColor={mint}
-                  accessibilityLabel="Search expenses"
-                  style={s.input}
-                  placeholder="Search expenses"
-                  placeholderTextColor={muted}
-                  autoCorrect={false}
-                  clearButtonMode="while-editing"
-                  value={query}
-                  onChangeText={setQuery}
-                  returnKeyType="search"
-                />
-              }
-              ListEmptyComponent={
-                <Label color={muted}>
-                  {query.trim()
-                    ? "No matching expenses."
-                    : "Search by note, category, date, account, or amount."}
-                </Label>
-              }
-              renderItem={({ item }) => expenseRow(item, true)}
-            />
-          )}
-          {tab === "Accounts" && (
-            <ScrollView
-              style={s.body}
-              contentContainerStyle={[
-                s.stack,
-                { paddingBottom: dockClearance + 18 },
-              ]}
-            >
-              <Button
-                active
-                title="＋  Add account"
-                onPress={() =>
-                  edit({ account: true, type: cash, name: "", value: "" })
-                }
-              />
-              {!availableAccounts.length && (
-                <Glass>
-                  <Label size={20}>No accounts yet</Label>
-                  <Label color={muted}>
-                    Add cash or a credit card to track its balance.
-                  </Label>
-                </Glass>
-              )}
-              {availableAccounts.map((a) => (
-                <Glass key={a.id}>
-                  <View style={s.row}>
-                    <View style={{ flex: 1, gap: 4 }}>
-                      <Label size={20}>{a.name}</Label>
-                      <Label size={14} color={muted}>
-                        {a.type}
-                      </Label>
-                    </View>
-                    <Button
-                      title="Edit"
-                      label={`Edit ${a.name}`}
-                      onPress={() =>
-                        edit({
-                          ...a,
-                          account: true,
-                          value: (a.opening / 100).toFixed(2),
-                          lockedType: rows.some((r) => r.accountId === a.id),
-                        })
-                      }
-                    />
-                  </View>
-                  <Label color={muted} size={14}>
-                    {a.type === credit ? "Amount owed" : "Cash balance"}
-                  </Label>
-                  <Label size={29} color={mint}>
-                    {data.hideAccountBalances
-                      ? "••••"
-                      : money(a.trackedBalance)}
-                  </Label>
-                </Glass>
-              ))}
-              <Label color={muted} size={13}>
-                Balances are calculated from your starting amounts and expenses
-                logged in Budgy. No bank connection.
+    <MotionContext.Provider value={motion}>
+      <LinearGradient
+        style={{ flex: 1 }}
+        colors={["#111c26", "#090f17", "#05080e"]}
+      >
+        <StatusBar barStyle="light-content" />
+        <View
+          style={{
+            position: "absolute",
+            top: 120,
+            right: -85,
+            width: 240,
+            height: 240,
+            borderRadius: 130,
+            backgroundColor: "#547c9e24",
+          }}
+        />
+        <SafeAreaView style={s.body}>
+          <View style={s.body} pointerEvents="box-none">
+            <View style={[s.row, s.header]}>
+              <Label size={31} style={{ letterSpacing: -1.4 }}>
+                {tab === "Home" ? "Budgy" : tab}
+                <Text style={{ color: mint }}>.</Text>
               </Label>
-            </ScrollView>
-          )}
-          <View pointerEvents="box-none" style={s.dockPosition}>
-            <View
-              style={s.tabBar}
-              onLayout={({ nativeEvent }) =>
-                setDockHeight(nativeEvent.layout.height)
-              }
-            >
-              <GlassSurface radius={34} />
-              {tabs.map((name) => {
-                const selected = tab === name;
-                const color = selected ? mint : "#e2e9f4";
-                return (
-                  <Pressable
-                    key={name}
-                    accessibilityRole="tab"
-                    accessibilityLabel={name}
-                    accessibilityState={{ selected }}
-                    onPress={() => {
-                      if (name !== tab) Keyboard.dismiss();
-                      setTab(name);
-                    }}
-                    style={({ pressed }) => [
-                      s.tab,
-                      selected && s.selectedTab,
-                      pressed && s.pressed,
+              <Button
+                title="⚙"
+                label="Settings"
+                onPress={() => edit({ settings: true })}
+              />
+            </View>
+            <Animated.View style={[s.body, screenStyle]}>
+              {tab === "Home" && (
+                <>
+                  <ScrollView
+                    style={s.body}
+                    contentContainerStyle={[
+                      s.stack,
+                      {
+                        paddingBottom:
+                          dockClearance + homeActionGap + homeActionHeight + 18,
+                      },
                     ]}
                   >
-                    {selected && (
-                      <GlassSurface radius={28} active native={false} />
-                    )}
-                    <TabIcon name={name} color={color} />
-                    <Text
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={1.25}
-                      style={[s.tabLabel, { color }]}
-                    >
-                      {name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        </View>
-      </SafeAreaView>
-      <Modal
-        visible={!!draft}
-        presentationStyle="pageSheet"
-        animationType="slide"
-        onRequestClose={() => !busy && edit(null)}
-      >
-        <KeyboardAvoidingView behavior="padding" style={s.page}>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={s.stack}
-          >
-            <View style={s.row}>
-              <Label size={22}>
-                {draft?.settings
-                  ? "Settings"
-                  : draft?.currency
-                    ? "Currency"
-                    : draft?.account
-                      ? draft.id
-                        ? "Edit account"
-                        : "Add account"
-                      : draft?.id
-                        ? "Edit expense"
-                        : "Add expense"}
-              </Label>
-              <Button title="Close" onPress={() => !busy && edit(null)} />
-            </View>
-            {draft?.settings ? (
-              <>
-                <Glass>
-                  <View style={s.row}>
-                    <Label>Currency</Label>
-                    <Button
-                      title={code + " ⌄"}
-                      onPress={() => edit({ currency: true })}
-                    />
-                  </View>
-                  <Label size={13} color={muted}>
-                    Applies to expenses and account balances.
-                  </Label>
-                </Glass>
-                <Glass>
-                  <Label>Default expense account</Label>
-                  <View style={s.wrap}>
-                    <Button
-                      title="None"
-                      active={!data.defaultAccountId}
-                      onPress={() =>
-                        commit({ ...data, defaultAccountId: null }, false)
-                      }
-                    />
-                    {accounts.map((a) => (
-                      <Button
-                        key={a.id}
-                        title={a.name}
-                        active={data.defaultAccountId === a.id}
-                        onPress={() =>
-                          commit({ ...data, defaultAccountId: a.id }, false)
-                        }
-                      />
-                    ))}
-                  </View>
-                  <Label size={13} color={muted}>
-                    New expenses start with this selection; you can change it
-                    before saving.
-                  </Label>
-                </Glass>
-                <Glass>
-                  <Label>Default Stats period</Label>
+                    <Glass>
+                      <View style={s.row}>
+                        <Button
+                          title="‹"
+                          label="Previous day"
+                          onPress={() => setDate(shift(day, -1))}
+                        />
+                        <Pressable onPress={() => setDate(null)}>
+                          <Label color={mint}>
+                            {current ? "Today · " : ""}
+                            {pretty(day)}
+                          </Label>
+                        </Pressable>
+                        <Button
+                          title="›"
+                          label="Next day"
+                          style={{ opacity: current ? 0.25 : 1 }}
+                          onPress={() => !current && setDate(shift(day, 1))}
+                        />
+                      </View>
+                      <Label color={muted} size={14}>
+                        Daily spending
+                      </Label>
+                      <Text
+                        adjustsFontSizeToFit
+                        numberOfLines={1}
+                        style={{
+                          color: "white",
+                          fontSize: 46,
+                          fontWeight: "700",
+                          letterSpacing: -1.6,
+                        }}
+                      >
+                        {money(total(list))}
+                      </Text>
+                      <View style={s.row}>
+                        {week.map((d, i) => (
+                          <Pressable
+                            key={stamp(d)}
+                            accessibilityLabel={
+                              pretty(d) + " " + money(amounts[i])
+                            }
+                            onPress={() => setDate(d)}
+                            style={{
+                              flex: 1,
+                              alignItems: "center",
+                              justifyContent: "flex-end",
+                              height: 92,
+                              gap: 9,
+                            }}
+                          >
+                            <View
+                              style={{
+                                height: Math.max(4, (64 * amounts[i]) / peak),
+                                width: 18,
+                                borderRadius: 10,
+                                backgroundColor: i === 6 ? mint : "#99baff88",
+                              }}
+                            />
+                            <Label size={12} color={i === 6 ? mint : muted}>
+                              {d.toLocaleDateString("en-US", {
+                                weekday: "short",
+                              })}
+                            </Label>
+                          </Pressable>
+                        ))}
+                      </View>
+                      <View style={s.row}>
+                        <Label color={muted} size={14}>
+                          7-day total
+                        </Label>
+                        <Label>
+                          {money(amounts.reduce((a, b) => a + b, 0))}
+                        </Label>
+                      </View>
+                    </Glass>
+                    <View style={s.row}>
+                      <Label size={22}>Expenses</Label>
+                      {!current && (
+                        <Button title="Today" onPress={() => setDate(null)} />
+                      )}
+                    </View>
+                    <Glass>
+                      {!list.length && (
+                        <View
+                          style={{
+                            alignItems: "center",
+                            paddingVertical: 18,
+                            gap: 8,
+                          }}
+                        >
+                          <Label size={20}>No expenses yet</Label>
+                          <Label color={muted} size={14}>
+                            Add a purchase to start tracking.
+                          </Label>
+                        </View>
+                      )}
+                      {list.map((r) => expenseRow(r))}
+                    </Glass>
+                  </ScrollView>
+                  <Button
+                    active
+                    title="＋  Add expense"
+                    style={[s.add, { bottom: dockClearance + homeActionGap }]}
+                    onPress={() =>
+                      edit({
+                        day: stamp(day),
+                        category: "Food",
+                        value: "",
+                        note: "",
+                        accountId: byAccount.has(data.defaultAccountId)
+                          ? data.defaultAccountId
+                          : null,
+                      })
+                    }
+                  />
+                </>
+              )}
+              {tab === "Stats" && (
+                <ScrollView
+                  style={s.body}
+                  contentContainerStyle={[
+                    s.stack,
+                    { paddingBottom: dockClearance + 18 },
+                  ]}
+                >
                   <View style={s.wrap}>
                     {[7, 30].map((n) => (
                       <Button
                         key={n}
                         title={`${n} days`}
-                        active={(data.statsRange || 30) === n}
-                        onPress={() => {
-                          setRange(n);
-                          commit({ ...data, statsRange: n }, false);
-                        }}
+                        active={range === n}
+                        onPress={() => setRange(n)}
                       />
                     ))}
                   </View>
-                </Glass>
-                <Glass>
-                  <Label>Account balances on screen</Label>
-                  <View style={s.wrap}>
-                    <Button
-                      title="Show"
-                      active={!data.hideAccountBalances}
-                      onPress={() =>
-                        commit({ ...data, hideAccountBalances: false }, false)
-                      }
-                    />
-                    <Button
-                      title="Hide"
-                      active={!!data.hideAccountBalances}
-                      onPress={() =>
-                        commit({ ...data, hideAccountBalances: true }, false)
-                      }
-                    />
-                  </View>
-                </Glass>
-                <Glass>
-                  <Label>About Budgy</Label>
-                  <Label size={14} color={muted}>
-                    Version {config.expo.version}
-                  </Label>
-                  <Label size={14} color={muted}>
-                    Your expenses and accounts stay on this device.
-                  </Label>
-                </Glass>
-              </>
-            ) : draft?.currency ? (
-              <>
-                <Label color={muted}>
-                  Changing currency relabels all amounts without converting
-                  them.
-                </Label>
-                <View style={s.wrap}>
-                  {codes.map((c) => (
-                    <Button
-                      key={c}
-                      active={code === c}
-                      title={c}
-                      onPress={() => commit({ ...data, code: c })}
-                    />
-                  ))}
-                </View>
-              </>
-            ) : draft?.account ? (
-              <>
-                <TextInput
-                  keyboardAppearance="dark"
-                  selectionColor={mint}
-                  accessibilityLabel="Account name"
-                  style={s.input}
-                  placeholder="Account name"
-                  placeholderTextColor={muted}
-                  maxLength={40}
-                  autoFocus
-                  value={draft.name}
-                  onChangeText={(name) => edit({ ...draft, name })}
-                />
-                <View style={s.wrap}>
-                  {(draft.lockedType ? [draft.type] : [cash, credit]).map(
-                    (type) => (
-                      <Button
-                        key={type}
-                        title={type}
-                        active={draft.type === type}
-                        onPress={() => edit({ ...draft, type })}
-                      />
-                    ),
-                  )}
-                </View>
-                <Label>
-                  {draft.type === credit
-                    ? "Starting amount owed"
-                    : "Starting cash balance"}
-                </Label>
-                <TextInput
-                  keyboardAppearance="dark"
-                  selectionColor={mint}
-                  accessibilityLabel={
-                    draft.type === credit
-                      ? "Starting amount owed"
-                      : "Starting cash balance"
-                  }
-                  style={s.input}
-                  value={draft.value}
-                  keyboardType="decimal-pad"
-                  maxLength={12}
-                  placeholder="0.00"
-                  placeholderTextColor={muted}
-                  onChangeText={(value) => edit({ ...draft, value })}
-                />
-                <Label size={14} color={muted}>
-                  {draft.type === credit
-                    ? "New expenses add to what you owe."
-                    : "New expenses subtract from this balance."}
-                </Label>
-                <Button
-                  active
-                  title={busy ? "Saving…" : "Save account"}
-                  onPress={saveAccount}
-                />
-              </>
-            ) : (
-              draft && (
-                <>
-                  <Label color={mint}>
-                    {draft.day} · {code}
-                  </Label>
-                  <TextInput
-                    keyboardAppearance="dark"
-                    selectionColor={mint}
-                    autoFocus
-                    accessibilityLabel="Amount"
-                    keyboardType="decimal-pad"
-                    placeholder="0.00"
-                    placeholderTextColor={muted}
-                    style={[s.input, { fontSize: 36 }]}
-                    value={draft.value}
-                    onChangeText={(value) => edit({ ...draft, value })}
-                  />
-                  <View style={s.wrap}>
-                    {categories.map((category) => (
-                      <Button
-                        key={category}
-                        title={category}
-                        active={draft.category === category}
-                        onPress={() => edit({ ...draft, category })}
-                      />
-                    ))}
-                  </View>
-                  <TextInput
-                    keyboardAppearance="dark"
-                    selectionColor={mint}
-                    style={s.input}
-                    placeholder="Note (optional)"
-                    placeholderTextColor={muted}
-                    maxLength={80}
-                    value={draft.note}
-                    onChangeText={(note) => edit({ ...draft, note })}
-                  />
-                  {accounts.length > 0 && (
-                    <>
-                      <Label>Account</Label>
-                      <View style={s.wrap}>
-                        <Button
-                          title="Unassigned"
-                          active={!draft.accountId}
-                          onPress={() => edit({ ...draft, accountId: null })}
-                        />
-                        {accounts.map((a) => (
-                          <Button
-                            key={a.id}
-                            title={a.name}
-                            active={draft.accountId === a.id}
-                            onPress={() => edit({ ...draft, accountId: a.id })}
+                  <Glass>
+                    <Label size={14} color={muted}>
+                      Total spending
+                    </Label>
+                    <Label size={38}>{money(periodTotal)}</Label>
+                    <Label color={muted}>
+                      {period.length}{" "}
+                      {period.length === 1 ? "expense" : "expenses"}
+                    </Label>
+                  </Glass>
+                  <Glass>
+                    <View style={s.row}>
+                      <Label color={muted}>Daily average</Label>
+                      <Label>{money(Math.round(periodTotal / range))}</Label>
+                    </View>
+                    <View style={s.row}>
+                      <Label color={muted}>Highest-spend day</Label>
+                      <Label>
+                        {biggestDay
+                          ? `${dateLabel(biggestDay[0])} · ${money(biggestDay[1])}`
+                          : "—"}
+                      </Label>
+                    </View>
+                  </Glass>
+                  <Label size={22}>By category</Label>
+                  <Glass>
+                    {!breakdown.length && (
+                      <Label color={muted}>No expenses in this period.</Label>
+                    )}
+                    {breakdown.map(({ category, color, amount }) => (
+                      <View key={category} style={{ gap: 7 }}>
+                        <View style={s.row}>
+                          <Label>{category}</Label>
+                          <Label>{money(amount)}</Label>
+                        </View>
+                        <View style={s.track}>
+                          <View
+                            style={[
+                              s.fill,
+                              {
+                                backgroundColor: color,
+                                width: `${(100 * amount) / periodTotal}%`,
+                              },
+                            ]}
                           />
-                        ))}
+                        </View>
                       </View>
-                    </>
-                  )}
+                    ))}
+                  </Glass>
+                </ScrollView>
+              )}
+              {tab === "Search" && (
+                <FlatList
+                  style={s.body}
+                  contentContainerStyle={[
+                    s.stack,
+                    { paddingBottom: dockClearance + 18 },
+                  ]}
+                  keyboardShouldPersistTaps="handled"
+                  data={searchRows}
+                  keyExtractor={(r) => r.id}
+                  ListHeaderComponent={
+                    <TextInput
+                      keyboardAppearance="dark"
+                      selectionColor={mint}
+                      accessibilityLabel="Search expenses"
+                      style={s.input}
+                      placeholder="Search expenses"
+                      placeholderTextColor={muted}
+                      autoCorrect={false}
+                      clearButtonMode="while-editing"
+                      value={query}
+                      onChangeText={setQuery}
+                      returnKeyType="search"
+                    />
+                  }
+                  ListEmptyComponent={
+                    <Label color={muted}>
+                      {query.trim()
+                        ? "No matching expenses."
+                        : "Search by note, category, date, account, or amount."}
+                    </Label>
+                  }
+                  renderItem={({ item }) => expenseRow(item, true)}
+                />
+              )}
+              {tab === "Accounts" && (
+                <ScrollView
+                  style={s.body}
+                  contentContainerStyle={[
+                    s.stack,
+                    { paddingBottom: dockClearance + 18 },
+                  ]}
+                >
                   <Button
                     active
-                    title={busy ? "Saving…" : "Save expense"}
-                    onPress={save}
+                    title="＋  Add account"
+                    onPress={() =>
+                      edit({ account: true, type: cash, name: "", value: "" })
+                    }
                   />
-                  {draft.id && (
-                    <Button
-                      title="Delete expense"
-                      onPress={() =>
-                        Alert.alert(
-                          "Delete expense?",
-                          draft.note || draft.category,
-                          [
-                            { text: "Cancel" },
-                            {
-                              text: "Delete",
-                              style: "destructive",
-                              onPress: () =>
-                                commit({
-                                  ...data,
-                                  rows: rows.filter((r) => r.id !== draft.id),
-                                }),
-                            },
-                          ],
-                        )
-                      }
-                    />
+                  {!availableAccounts.length && (
+                    <Glass>
+                      <Label size={20}>No accounts yet</Label>
+                      <Label color={muted}>
+                        Add cash or a credit card to track its balance.
+                      </Label>
+                    </Glass>
                   )}
+                  {availableAccounts.map((a) => (
+                    <Glass key={a.id}>
+                      <View style={s.row}>
+                        <View style={{ flex: 1, gap: 4 }}>
+                          <Label size={20}>{a.name}</Label>
+                          <Label size={14} color={muted}>
+                            {a.type}
+                          </Label>
+                        </View>
+                        <Button
+                          title="Edit"
+                          label={`Edit ${a.name}`}
+                          onPress={() =>
+                            edit({
+                              ...a,
+                              account: true,
+                              value: (a.opening / 100).toFixed(2),
+                              lockedType: rows.some(
+                                (r) => r.accountId === a.id,
+                              ),
+                            })
+                          }
+                        />
+                      </View>
+                      <Label color={muted} size={14}>
+                        {a.type === credit ? "Amount owed" : "Cash balance"}
+                      </Label>
+                      <Label size={29} color={mint}>
+                        {data.hideAccountBalances
+                          ? "••••"
+                          : money(a.trackedBalance)}
+                      </Label>
+                    </Glass>
+                  ))}
+                  <Label color={muted} size={13}>
+                    Balances are calculated from your starting amounts and
+                    expenses logged in Budgy. No bank connection.
+                  </Label>
+                </ScrollView>
+              )}
+            </Animated.View>
+            <View pointerEvents="box-none" style={s.dockPosition}>
+              <View
+                style={s.tabBar}
+                onLayout={({
+                  nativeEvent: {
+                    layout: { width, height },
+                  },
+                }) =>
+                  setDock((prev) =>
+                    prev.width === width && prev.height === height
+                      ? prev
+                      : { width, height },
+                  )
+                }
+              >
+                <GlassSurface radius={34} />
+                {measured && (
+                  <Animated.View
+                    pointerEvents="none"
+                    accessible={false}
+                    importantForAccessibility="no-hide-descendants"
+                    style={[
+                      s.indicator,
+                      s.selectedTab,
+                      {
+                        width: cellWidth,
+                        transform: [
+                          {
+                            translateX: indicator.interpolate({
+                              inputRange: [0, tabs.length - 1],
+                              outputRange: [
+                                0,
+                                (tabs.length - 1) * (cellWidth + dockGap),
+                              ],
+                              extrapolate: "clamp",
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  >
+                    <GlassSurface radius={28} active native={false} />
+                  </Animated.View>
+                )}
+                {tabs.map((name) => (
+                  <TabItem
+                    key={name}
+                    name={name}
+                    selected={name === tab}
+                    measured={measured}
+                    onSelect={(next) => {
+                      if (next === tab) return;
+                      Keyboard.dismiss();
+                      setTab(next);
+                    }}
+                  />
+                ))}
+              </View>
+            </View>
+          </View>
+        </SafeAreaView>
+        <Modal
+          visible={!!draft}
+          presentationStyle="pageSheet"
+          animationType={motion ? "slide" : "none"}
+          onRequestClose={() => !busy && edit(null)}
+        >
+          <KeyboardAvoidingView behavior="padding" style={s.page}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={s.stack}
+            >
+              <View style={s.row}>
+                <Label size={22}>
+                  {draft?.settings
+                    ? "Settings"
+                    : draft?.currency
+                      ? "Currency"
+                      : draft?.account
+                        ? draft.id
+                          ? "Edit account"
+                          : "Add account"
+                        : draft?.id
+                          ? "Edit expense"
+                          : "Add expense"}
+                </Label>
+                <Button title="Close" onPress={() => !busy && edit(null)} />
+              </View>
+              {draft?.settings ? (
+                <>
+                  <Glass>
+                    <View style={s.row}>
+                      <Label>Currency</Label>
+                      <Button
+                        title={code + " ⌄"}
+                        onPress={() => edit({ currency: true })}
+                      />
+                    </View>
+                    <Label size={13} color={muted}>
+                      Applies to expenses and account balances.
+                    </Label>
+                  </Glass>
+                  <Glass>
+                    <Label>Default expense account</Label>
+                    <View style={s.wrap}>
+                      <Button
+                        title="None"
+                        active={!data.defaultAccountId}
+                        onPress={() =>
+                          commit({ ...data, defaultAccountId: null }, false)
+                        }
+                      />
+                      {accounts.map((a) => (
+                        <Button
+                          key={a.id}
+                          title={a.name}
+                          active={data.defaultAccountId === a.id}
+                          onPress={() =>
+                            commit({ ...data, defaultAccountId: a.id }, false)
+                          }
+                        />
+                      ))}
+                    </View>
+                    <Label size={13} color={muted}>
+                      New expenses start with this selection; you can change it
+                      before saving.
+                    </Label>
+                  </Glass>
+                  <Glass>
+                    <Label>Default Stats period</Label>
+                    <View style={s.wrap}>
+                      {[7, 30].map((n) => (
+                        <Button
+                          key={n}
+                          title={`${n} days`}
+                          active={(data.statsRange || 30) === n}
+                          onPress={() => {
+                            setRange(n);
+                            commit({ ...data, statsRange: n }, false);
+                          }}
+                        />
+                      ))}
+                    </View>
+                  </Glass>
+                  <Glass>
+                    <Label>Account balances on screen</Label>
+                    <View style={s.wrap}>
+                      <Button
+                        title="Show"
+                        active={!data.hideAccountBalances}
+                        onPress={() =>
+                          commit({ ...data, hideAccountBalances: false }, false)
+                        }
+                      />
+                      <Button
+                        title="Hide"
+                        active={!!data.hideAccountBalances}
+                        onPress={() =>
+                          commit({ ...data, hideAccountBalances: true }, false)
+                        }
+                      />
+                    </View>
+                  </Glass>
+                  <Glass>
+                    <Label>About Budgy</Label>
+                    <Label size={14} color={muted}>
+                      Version {config.expo.version}
+                    </Label>
+                    <Label size={14} color={muted}>
+                      Your expenses and accounts stay on this device.
+                    </Label>
+                  </Glass>
                 </>
-              )
-            )}
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </Modal>
-    </LinearGradient>
+              ) : draft?.currency ? (
+                <>
+                  <Label color={muted}>
+                    Changing currency relabels all amounts without converting
+                    them.
+                  </Label>
+                  <View style={s.wrap}>
+                    {codes.map((c) => (
+                      <Button
+                        key={c}
+                        active={code === c}
+                        title={c}
+                        onPress={() => commit({ ...data, code: c })}
+                      />
+                    ))}
+                  </View>
+                </>
+              ) : draft?.account ? (
+                <>
+                  <TextInput
+                    keyboardAppearance="dark"
+                    selectionColor={mint}
+                    accessibilityLabel="Account name"
+                    style={s.input}
+                    placeholder="Account name"
+                    placeholderTextColor={muted}
+                    maxLength={40}
+                    autoFocus
+                    value={draft.name}
+                    onChangeText={(name) => edit({ ...draft, name })}
+                  />
+                  <View style={s.wrap}>
+                    {(draft.lockedType ? [draft.type] : [cash, credit]).map(
+                      (type) => (
+                        <Button
+                          key={type}
+                          title={type}
+                          active={draft.type === type}
+                          onPress={() => edit({ ...draft, type })}
+                        />
+                      ),
+                    )}
+                  </View>
+                  <Label>
+                    {draft.type === credit
+                      ? "Starting amount owed"
+                      : "Starting cash balance"}
+                  </Label>
+                  <TextInput
+                    keyboardAppearance="dark"
+                    selectionColor={mint}
+                    accessibilityLabel={
+                      draft.type === credit
+                        ? "Starting amount owed"
+                        : "Starting cash balance"
+                    }
+                    style={s.input}
+                    value={draft.value}
+                    keyboardType="decimal-pad"
+                    maxLength={12}
+                    placeholder="0.00"
+                    placeholderTextColor={muted}
+                    onChangeText={(value) => edit({ ...draft, value })}
+                  />
+                  <Label size={14} color={muted}>
+                    {draft.type === credit
+                      ? "New expenses add to what you owe."
+                      : "New expenses subtract from this balance."}
+                  </Label>
+                  <Button
+                    active
+                    title={busy ? "Saving…" : "Save account"}
+                    onPress={saveAccount}
+                  />
+                </>
+              ) : (
+                draft && (
+                  <>
+                    <Label color={mint}>
+                      {draft.day} · {code}
+                    </Label>
+                    <TextInput
+                      keyboardAppearance="dark"
+                      selectionColor={mint}
+                      autoFocus
+                      accessibilityLabel="Amount"
+                      keyboardType="decimal-pad"
+                      placeholder="0.00"
+                      placeholderTextColor={muted}
+                      style={[s.input, { fontSize: 36 }]}
+                      value={draft.value}
+                      onChangeText={(value) => edit({ ...draft, value })}
+                    />
+                    <View style={s.wrap}>
+                      {categories.map((category) => (
+                        <Button
+                          key={category}
+                          title={category}
+                          active={draft.category === category}
+                          onPress={() => edit({ ...draft, category })}
+                        />
+                      ))}
+                    </View>
+                    <TextInput
+                      keyboardAppearance="dark"
+                      selectionColor={mint}
+                      style={s.input}
+                      placeholder="Note (optional)"
+                      placeholderTextColor={muted}
+                      maxLength={80}
+                      value={draft.note}
+                      onChangeText={(note) => edit({ ...draft, note })}
+                    />
+                    {accounts.length > 0 && (
+                      <>
+                        <Label>Account</Label>
+                        <View style={s.wrap}>
+                          <Button
+                            title="Unassigned"
+                            active={!draft.accountId}
+                            onPress={() => edit({ ...draft, accountId: null })}
+                          />
+                          {accounts.map((a) => (
+                            <Button
+                              key={a.id}
+                              title={a.name}
+                              active={draft.accountId === a.id}
+                              onPress={() =>
+                                edit({ ...draft, accountId: a.id })
+                              }
+                            />
+                          ))}
+                        </View>
+                      </>
+                    )}
+                    <Button
+                      active
+                      title={busy ? "Saving…" : "Save expense"}
+                      onPress={save}
+                    />
+                    {draft.id && (
+                      <Button
+                        title="Delete expense"
+                        onPress={() =>
+                          Alert.alert(
+                            "Delete expense?",
+                            draft.note || draft.category,
+                            [
+                              { text: "Cancel" },
+                              {
+                                text: "Delete",
+                                style: "destructive",
+                                onPress: () =>
+                                  commit({
+                                    ...data,
+                                    rows: rows.filter((r) => r.id !== draft.id),
+                                  }),
+                              },
+                            ],
+                          )
+                        }
+                      />
+                    )}
+                  </>
+                )
+              )}
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </Modal>
+      </LinearGradient>
+    </MotionContext.Provider>
   );
 }
 const s = StyleSheet.create({
@@ -1053,11 +1262,11 @@ const s = StyleSheet.create({
     width: "100%",
     maxWidth: 450,
     flexDirection: "row",
-    padding: 5,
-    gap: 3,
+    padding: dockPadding,
+    gap: dockGap,
     borderRadius: 34,
     backgroundColor: "#27354bd9",
-    borderWidth: 1,
+    borderWidth: dockBorder,
     borderColor: "#8da6c085",
     borderTopColor: "#bad0eaa8",
     shadowColor: "#000000",
@@ -1074,6 +1283,13 @@ const s = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     gap: 3,
+    borderRadius: 28,
+  },
+  indicator: {
+    position: "absolute",
+    top: dockInset,
+    bottom: dockInset,
+    left: dockInset,
     borderRadius: 28,
   },
   selectedTab: { backgroundColor: "#294c48" },
@@ -1154,7 +1370,6 @@ const s = StyleSheet.create({
     height: 2,
     borderRadius: 1,
   },
-  pressed: { transform: [{ scale: 0.97 }] },
   surfaceFill: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
   surfaceClip: { overflow: "hidden" },
   specular: {
