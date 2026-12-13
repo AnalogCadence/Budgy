@@ -149,7 +149,7 @@ function Label({ children, size = 16, color = "white", style, numberOfLines }) {
 }
 const nativeGlass = isGlassEffectAPIAvailable() && isLiquidGlassAvailable();
 function GlassSurface({ radius, active = false, native = true }) {
-  const style = [StyleSheet.absoluteFillObject, { borderRadius: radius }];
+  const style = [s.surfaceFill, { borderRadius: radius }];
   return (
     <View
       pointerEvents="none"
@@ -169,8 +169,8 @@ function GlassSurface({ radius, active = false, native = true }) {
         <LinearGradient
           colors={
             active
-              ? ["#284d46", "#172d31", "#102025"]
-              : ["#263447", "#151e2b", "#101722"]
+              ? ["#3d6e62", "#29493f", "#1b3432"]
+              : ["#3a4d68ed", "#26354aeb", "#1a2637ed"]
           }
           locations={[0, 0.5, 1]}
           style={style}
@@ -732,7 +732,11 @@ export default function App() {
                       if (name !== tab) Keyboard.dismiss();
                       setTab(name);
                     }}
-                    style={({ pressed }) => [s.tab, pressed && s.pressed]}
+                    style={({ pressed }) => [
+                      s.tab,
+                      selected && s.selectedTab,
+                      pressed && s.pressed,
+                    ]}
                   >
                     {selected && (
                       <GlassSurface radius={28} active native={false} />
@@ -1052,6 +1056,10 @@ const s = StyleSheet.create({
     padding: 5,
     gap: 3,
     borderRadius: 34,
+    backgroundColor: "#27354bd9",
+    borderWidth: 1,
+    borderColor: "#8da6c085",
+    borderTopColor: "#bad0eaa8",
     shadowColor: "#000000",
     shadowOpacity: 0.6,
     shadowRadius: 17,
@@ -1068,6 +1076,7 @@ const s = StyleSheet.create({
     gap: 3,
     borderRadius: 28,
   },
+  selectedTab: { backgroundColor: "#294c48" },
   tabLabel: { fontSize: 11, fontWeight: "700", textAlign: "center" },
   tabIcon: { width: 24, height: 22 },
   homeRoof: {
@@ -1146,6 +1155,7 @@ const s = StyleSheet.create({
     borderRadius: 1,
   },
   pressed: { transform: [{ scale: 0.97 }] },
+  surfaceFill: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
   surfaceClip: { overflow: "hidden" },
   specular: {
     borderWidth: StyleSheet.hairlineWidth,
