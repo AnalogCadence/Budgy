@@ -2,11 +2,12 @@
   "expo": {
     "name": "Budgy",
     "slug": "budgy",
-    "version": "0.10.12",
+    "version": "0.10.13",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "platforms": [
-      "ios"
+      "ios",
+      "android"
     ],
     "ios": {
       "supportsTablet": false,
@@ -15,7 +16,7 @@
         "light": "./assets/Budgy-Icon.png",
         "dark": "./assets/Budgy-Icon-Dark.png"
       },
-      "buildNumber": "14",
+      "buildNumber": "15",
       "userInterfaceStyle": "dark"
     },
     "extra": {
@@ -24,6 +25,10 @@
       }
     },
     "owner": "arejun",
-    "backgroundColor": "#0a1018"
+    "backgroundColor": "#0a1018",
+    "android": {
+      "package": "app.budgy.trackerbc7ff3ad",
+      "versionCode": 15
+    }
   }
 }
