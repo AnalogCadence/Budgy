@@ -582,17 +582,42 @@ export default function App() {
   }, [data?.sync?.enabled, session?.user?.id, syncReview]);
 
   async function cloudAuth(createAccount) {
-    if (workingRef.current || !syncEmail.trim() || !syncPassword) return;
+    if (workingRef.current) return;
+    const email = syncEmail.trim().toLowerCase();
+    if (!email || !syncPassword) {
+      setCloudMessage("Enter your email and password in the fields below, then try again.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setCloudMessage("Enter a valid email address.");
+      return;
+    }
+    if (createAccount && syncPassword.length < 8) {
+      setCloudMessage("Use at least 8 characters for your new Budgy password.");
+      return;
+    }
     workingRef.current = true;
     setCloudWorking(true);
     try {
-      const credentials = { email: syncEmail.trim().toLowerCase(), password: syncPassword };
+      setCloudMessage(createAccount ? "Creating your account…" : "Signing in…");
+      const credentials = { email, password: syncPassword };
       const result = createAccount ? await cloud.auth.signUp(credentials) :
         await cloud.auth.signInWithPassword(credentials);
       if (result.error) {
-        setCloudMessage(createAccount
-          ? "Could not create the account. Use the email from your Budgy workspace and a password of at least 8 characters."
-          : "Sign-in failed. Check your email, password, and the verification message.");
+        const code = result.error.code;
+        setCloudMessage(
+          code === "email_address_not_authorized"
+            ? "Verification email is limited to addresses registered with this Budgy workspace."
+            : code === "over_email_send_rate_limit" || code === "over_request_rate_limit"
+              ? "Too many attempts. Wait a little before trying again."
+              : code === "email_not_confirmed"
+                ? "Open your Budgy verification email, then return and tap Sign in."
+                : code === "weak_password"
+                  ? "Choose a stronger password and try again."
+                  : createAccount
+                    ? "Could not create the account. If you already signed up, verify your email and tap Sign in."
+                    : "Sign-in failed. Check your email and password, then try again."
+        );
       } else {
         setSyncPassword("");
         setSyncReview(null);
@@ -1372,6 +1397,19 @@ export default function App() {
                     </>
                   ) : (
                     <>
+                      <Label>New to Budgy Cloud?</Label>
+                      <Label color={muted} size={14}>
+                        1. Enter your Budgy workspace email and choose a password with at least 8 characters.
+                      </Label>
+                      <Label color={muted} size={14}>
+                        2. Tap Create Budgy account, then open the verification link in your email.
+                      </Label>
+                      <Label color={muted} size={14}>
+                        3. Return and tap Sign in. Use the same account on both phones.
+                      </Label>
+                      {!!cloudMessage && (
+                        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: "#f5f5f7", fontSize: 14 }}>{cloudMessage}</Text>
+                      )}
                       <TextInput accessibilityLabel="Sync email" style={[s.cardSurface,s.input]} autoCapitalize="none"
                         placeholder="Email" placeholderTextColor={muted} keyboardType="email-address"
                         keyboardAppearance="dark" autoComplete="email" value={syncEmail} onChangeText={setSyncEmail} />
@@ -1382,7 +1420,7 @@ export default function App() {
                       <Button title="Create Budgy account" disabled={cloudWorking} onPress={() => cloudAuth(true)} />
                     </>
                   )}
-                  {!!cloudMessage && <Label color={muted} size={14}>{cloudMessage}</Label>}
+                  {!!session && !!cloudMessage && <Label color={muted} size={14}>{cloudMessage}</Label>}
                 </Card>
               ) : draft?.settings ? (
                 <>
