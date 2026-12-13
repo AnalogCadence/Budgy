@@ -294,7 +294,7 @@ function Pressable({ style, onPressIn, onPressOut, ...props }) {
   );
 }
 
-function TabItem({ name, selected, measured, onSelect }) {
+function TabItem({ name, selected, measured, onSelect, labelColor }) {
   const motion = useContext(MotionContext);
   const [jiggle] = useState(() => new Animated.Value(1));
   useEffect(() => {
@@ -357,7 +357,7 @@ function TabItem({ name, selected, measured, onSelect }) {
       <Text
         numberOfLines={1}
         maxFontSizeMultiplier={1.25}
-        style={[s.tabLabel, { color: selected ? "#f7f7f9" : "#d0d0d6" }]}
+        style={[s.tabLabel, { color: labelColor ?? (selected ? "#f7f7f9" : "#d0d0d6") }]}
       >
         {name}
       </Text>
@@ -365,7 +365,7 @@ function TabItem({ name, selected, measured, onSelect }) {
   );
 }
 
-function Button({ title, onPress, active = false, label, style, disabled = false }) {
+function Button({ title, onPress, active = false, label, style, disabled = false, textColor }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -376,7 +376,7 @@ function Button({ title, onPress, active = false, label, style, disabled = false
       style={[s.button, style, disabled && s.disabled]}
     >
       <GlassSurface radius={26} active={active} />
-      <Label color={active ? mint : "#f5f5f7"}>{title}</Label>
+      <Label color={textColor ?? (active ? mint : "#f5f5f7")}>{title}</Label>
     </Pressable>
   );
 }
@@ -1033,6 +1033,7 @@ export default function App() {
                   <Button
                     active
                     title="＋  Add account"
+                    textColor="#ffffff"
                     onPress={() =>
                       edit({ account: true, type: cash, name: "", value: "" })
                     }
@@ -1040,7 +1041,7 @@ export default function App() {
                   {!availableAccounts.length && (
                     <Card>
                       <Label size={20}>No accounts yet</Label>
-                      <Label color={muted}>
+                      <Label>
                         Add a Cash, Bank, or Credit Card account to track its balance.
                       </Label>
                     </Card>
@@ -1050,12 +1051,13 @@ export default function App() {
                       <View style={s.row}>
                         <View style={{ flex: 1, gap: 4 }}>
                           <Label size={20}>{a.name}</Label>
-                          <Label size={14} color={muted}>
+                          <Label size={14}>
                             {a.type}
                           </Label>
                         </View>
                         <Button
                           title="Edit"
+                          textColor="#ffffff"
                           label={`Edit ${a.name}`}
                           onPress={() =>
                             edit({
@@ -1069,17 +1071,17 @@ export default function App() {
                           }
                         />
                       </View>
-                      <Label color={muted} size={14}>
+                      <Label size={14}>
                         {a.type === credit ? "Amount owed" : a.type === bank ? "Bank balance" : "Cash balance"}
                       </Label>
-                      <Label size={29} color={mint}>
+                      <Label size={29}>
                         {data.hideAccountBalances
                           ? "••••"
                           : money(a.trackedBalance)}
                       </Label>
                     </Card>
                   ))}
-                  <Label color={muted} size={13}>
+                  <Label size={13}>
                     Balances are calculated from your starting amounts and
                     transactions logged in Budgy. No bank connection.
                   </Label>
@@ -1137,6 +1139,7 @@ export default function App() {
                     name={name}
                     selected={name === tab}
                     measured={measured}
+                    labelColor={tab === "Accounts" ? "#ffffff" : undefined}
                     onSelect={switchTab}
                   />
                 ))}
