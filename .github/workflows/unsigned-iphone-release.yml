@@ -93,7 +93,7 @@ jobs:
         with:
           name: verified-budgy-ipa
           path: dist
-      - name: Publish unsigned pre-release in the private repository
+      - name: Publish unsigned iPhone release in the private repository
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_TAG: ${{ github.ref_name }}
@@ -102,8 +102,6 @@ jobs:
           repo="$GITHUB_REPOSITORY"
           test "$(gh repo view "$repo" --json visibility --jq .visibility)" = PRIVATE
           version="${VERSION_TAG#v}"
-          display="$version"
-          if [[ "$version" = 0.10.0 ]]; then display=0.10; fi
           filename="Budgy-$version-unsigned.ipa"
           test -s "dist/$filename"
           if gh release view "$VERSION_TAG" --repo "$repo" >/dev/null 2>&1; then
@@ -128,7 +126,7 @@ jobs:
                 printf '\n### What changed\n\n%s\n' "$changes"
               fi
             } > "$RUNNER_TEMP/budgy-release-notes.md"
-            gh release create "$VERSION_TAG" "dist/$filename" --repo "$repo" --verify-tag --prerelease \
-              --title "Budgy $display (unsigned)" \
+            gh release create "$VERSION_TAG" "dist/$filename" --repo "$repo" --verify-tag --latest \
+              --title "Update $VERSION_TAG" \
               --notes-file "$RUNNER_TEMP/budgy-release-notes.md"
           fi
