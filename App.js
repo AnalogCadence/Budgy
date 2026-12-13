@@ -31,6 +31,7 @@ import {
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurTargetView, BlurView } from "expo-blur";
+import { SafeAreaProvider, SafeAreaView as InsetsSafeAreaView, initialWindowMetrics } from "react-native-safe-area-context";
 import {
   GlassView,
   isGlassEffectAPIAvailable,
@@ -422,6 +423,18 @@ function Button({ title, onPress, active = false, label, style, disabled = false
 }
 function Card({ children, style }) {
   return <View style={[s.cardSurface, s.cardContent, style]}>{children}</View>;
+}
+function AppSafeArea({ children }) {
+  if (Platform.OS !== "android") {
+    return <SafeAreaView style={s.body}>{children}</SafeAreaView>;
+  }
+  return (
+    <SafeAreaProvider initialMetrics={initialWindowMetrics} style={s.body}>
+      <InsetsSafeAreaView edges={["top", "left", "right"]} style={s.body}>
+        {children}
+      </InsetsSafeAreaView>
+    </SafeAreaProvider>
+  );
 }
 export default function App() {
   const { width: windowWidth, fontScale } = useWindowDimensions();
@@ -886,7 +899,7 @@ export default function App() {
         <StatusBar barStyle="light-content" />
         <View pointerEvents="none" style={s.ambientGlow} />
         <View pointerEvents="none" style={s.ambientGlowLow} />
-        <SafeAreaView style={s.body}>
+        <AppSafeArea>
           <View style={[s.body, tablet && s.tabletShell]} pointerEvents="box-none">
             <View style={[s.row, s.header, tablet && s.tabletHeader]}>
               <View style={s.headerTitle}>
@@ -1391,7 +1404,7 @@ export default function App() {
               </View>
             </View>
           </View>
-        </SafeAreaView>
+        </AppSafeArea>
         <Modal
           visible={!!draft}
           presentationStyle="pageSheet"
