@@ -28,7 +28,6 @@ import {
   FlatList,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { BlurView } from "expo-blur";
 import {
   GlassView,
   isGlassEffectAPIAvailable,
@@ -344,17 +343,8 @@ function Button({ title, onPress, active = false, label, style, disabled = false
     </Pressable>
   );
 }
-function Glass({ children }) {
-  return (
-    <BlurView intensity={44} tint="dark" style={s.glass}>
-      <LinearGradient
-        colors={["#e0e9b915", "#e0e9b906"]}
-        style={{ padding: 19, gap: 14 }}
-      >
-        {children}
-      </LinearGradient>
-    </BlurView>
-  );
+function Card({ children, style }) {
+  return <View style={[s.cardSurface, s.cardContent, style]}>{children}</View>;
 }
 export default function App() {
   const [data, setData] = useState(null),
@@ -678,7 +668,7 @@ export default function App() {
                       })}
                     </View>
                     {homeMenu !== "Expenses" && (
-                        <View style={s.hero}>
+                        <Card style={s.hero}>
                           <Label color={muted} size={15}>
                             {homeMenu === "Income" ? "Daily income" : "Daily spending"}
                           </Label>
@@ -720,11 +710,11 @@ export default function App() {
                               <Label size={22}>›</Label>
                             </Pressable>
                           </View>
-                        </View>
+                        </Card>
                     )}
                     {homeMenu === "Overview" && (
                       <>
-                        <View style={s.timeline}>
+                        <Card style={s.timeline}>
                           <View style={s.timelineHeading}>
                             <Label size={13}>Last 7 days</Label>
                             <Label size={12} color={muted}>
@@ -775,14 +765,14 @@ export default function App() {
                               );
                             })}
                           </View>
-                        </View>
+                        </Card>
                         <View style={s.summary}>
                           {[
                             ["7-day total", money(weekTotal)],
                             ["Daily avg.", money(weekTotal / 7)],
                             ["Expenses", String(list.length)],
                           ].map(([label, value]) => (
-                            <View key={label} style={s.summaryCard}>
+                            <Card key={label} style={s.summaryCard}>
                               <Label size={12} color={muted} numberOfLines={1}>
                                 {label}
                               </Label>
@@ -794,7 +784,7 @@ export default function App() {
                               >
                                 {value}
                               </Text>
-                            </View>
+                            </Card>
                           ))}
                         </View>
                       </>
@@ -807,7 +797,7 @@ export default function App() {
                         <Button title="Today" onPress={() => setDate(null)} />
                       )}
                     </View>
-                    <Glass>
+                    <Card>
                       {!list.length && (
                         <View
                           style={{
@@ -823,7 +813,7 @@ export default function App() {
                         </View>
                       )}
                       {list.map((r) => expenseRow(r))}
-                    </Glass>
+                    </Card>
                     </>
                     )}
                     {homeMenu !== "Expenses" && (
@@ -832,11 +822,11 @@ export default function App() {
                           <Label size={21}>{homeMenu === "Income" ? "Income entries" : "Income"}</Label>
                           {homeMenu === "Overview" && <Label color={mint}>{money(total(incomeList))}</Label>}
                         </View>
-                        <Glass>
+                        <Card>
                           {incomeList.length === 0
                             ? <Label color={muted}>No income for this day.</Label>
                             : incomeList.map((r) => expenseRow(r))}
-                        </Glass>
+                        </Card>
                       </>
                     )}
                   </ScrollView>
@@ -881,7 +871,7 @@ export default function App() {
                       />
                     ))}
                   </View>
-                  <Glass>
+                  <Card>
                     <Label size={14} color={muted}>
                       Total spending
                     </Label>
@@ -890,8 +880,8 @@ export default function App() {
                       {period.length}{" "}
                       {period.length === 1 ? "expense" : "expenses"}
                     </Label>
-                  </Glass>
-                  <Glass>
+                  </Card>
+                  <Card>
                     <View style={s.row}>
                       <Label color={muted}>Daily average</Label>
                       <Label>{money(Math.round(periodTotal / range))}</Label>
@@ -904,8 +894,8 @@ export default function App() {
                           : "—"}
                       </Label>
                     </View>
-                  </Glass>
-                  <Glass>
+                  </Card>
+                  <Card>
                     <View style={s.row}>
                       <Label color={muted}>Total income</Label>
                       <Label color={mint}>{money(periodIncome)}</Label>
@@ -914,9 +904,9 @@ export default function App() {
                       <Label color={muted}>Net cash flow</Label>
                       <Label>{money(periodIncome - periodTotal)}</Label>
                     </View>
-                  </Glass>
+                  </Card>
                   <Label size={22}>Spending by category</Label>
-                  <Glass>
+                  <Card>
                     {!breakdown.length && (
                       <Label color={muted}>No expenses in this period.</Label>
                     )}
@@ -939,7 +929,7 @@ export default function App() {
                         </View>
                       </View>
                     ))}
-                  </Glass>
+                  </Card>
                 </ScrollView>
               )}
               {tab === "Search" && (
@@ -957,7 +947,7 @@ export default function App() {
                       keyboardAppearance="dark"
                       selectionColor={mint}
                       accessibilityLabel="Search transactions"
-                      style={s.input}
+                      style={[s.cardSurface, s.input]}
                       placeholder="Search transactions"
                       placeholderTextColor={muted}
                       autoCorrect={false}
@@ -968,13 +958,15 @@ export default function App() {
                     />
                   }
                   ListEmptyComponent={
-                    <Label color={muted}>
-                      {query.trim()
-                        ? "No matching transactions."
-                        : "Search by type, note, category, date, account, or amount."}
-                    </Label>
+                    <Card>
+                      <Label color={muted}>
+                        {query.trim()
+                          ? "No matching transactions."
+                          : "Search by type, note, category, date, account, or amount."}
+                      </Label>
+                    </Card>
                   }
-                  renderItem={({ item }) => expenseRow(item, true)}
+                  renderItem={({ item }) => <Card style={s.searchCard}>{expenseRow(item, true)}</Card>}
                 />
               )}
               {tab === "Accounts" && (
@@ -993,15 +985,15 @@ export default function App() {
                     }
                   />
                   {!availableAccounts.length && (
-                    <Glass>
+                    <Card>
                       <Label size={20}>No accounts yet</Label>
                       <Label color={muted}>
                         Add a Cash, Bank, or Credit Card account to track its balance.
                       </Label>
-                    </Glass>
+                    </Card>
                   )}
                   {availableAccounts.map((a) => (
-                    <Glass key={a.id}>
+                    <Card key={a.id}>
                       <View style={s.row}>
                         <View style={{ flex: 1, gap: 4 }}>
                           <Label size={20}>{a.name}</Label>
@@ -1032,7 +1024,7 @@ export default function App() {
                           ? "••••"
                           : money(a.trackedBalance)}
                       </Label>
-                    </Glass>
+                    </Card>
                   ))}
                   <Label color={muted} size={13}>
                     Balances are calculated from your starting amounts and
@@ -1127,7 +1119,7 @@ export default function App() {
               </View>
               {draft?.settings ? (
                 <>
-                  <Glass>
+                  <Card>
                     <View style={s.row}>
                       <Label>Currency</Label>
                       <Button
@@ -1138,8 +1130,8 @@ export default function App() {
                     <Label size={13} color={muted}>
                       Applies to transactions and account balances.
                     </Label>
-                  </Glass>
-                  <Glass>
+                  </Card>
+                  <Card>
                     <Label>Default expense account</Label>
                     <View style={s.wrap}>
                       <Button
@@ -1164,8 +1156,8 @@ export default function App() {
                       New expenses start with this selection; you can change it
                       before saving.
                     </Label>
-                  </Glass>
-                  <Glass>
+                  </Card>
+                  <Card>
                     <Label>Default Stats period</Label>
                     <View style={s.wrap}>
                       {[7, 30].map((n) => (
@@ -1180,8 +1172,8 @@ export default function App() {
                         />
                       ))}
                     </View>
-                  </Glass>
-                  <Glass>
+                  </Card>
+                  <Card>
                     <Label>Account balances on screen</Label>
                     <View style={s.wrap}>
                       <Button
@@ -1199,8 +1191,8 @@ export default function App() {
                         }
                       />
                     </View>
-                  </Glass>
-                  <Glass>
+                  </Card>
+                  <Card>
                     <Label>About Budgy</Label>
                     <Label size={14} color={muted}>
                       Version {config.expo.version}
@@ -1208,7 +1200,7 @@ export default function App() {
                     <Label size={14} color={muted}>
                       Your transactions and accounts stay on this device.
                     </Label>
-                  </Glass>
+                  </Card>
                 </>
               ) : draft?.currency ? (
                 <>
@@ -1233,7 +1225,7 @@ export default function App() {
                     keyboardAppearance="dark"
                     selectionColor={mint}
                     accessibilityLabel="Account name"
-                    style={s.input}
+                    style={[s.cardSurface, s.input]}
                     placeholder="Account name"
                     placeholderTextColor={muted}
                     maxLength={40}
@@ -1270,7 +1262,7 @@ export default function App() {
                         ? "Starting bank balance"
                         : "Starting cash balance"
                     }
-                    style={s.input}
+                    style={[s.cardSurface, s.input]}
                     value={draft.value}
                     keyboardType="decimal-pad"
                     maxLength={12}
@@ -1329,7 +1321,7 @@ export default function App() {
                       keyboardType="decimal-pad"
                       placeholder="0.00"
                       placeholderTextColor={muted}
-                      style={[s.input, { fontSize: 36 }]}
+                      style={[s.cardSurface, s.input, { fontSize: 36 }]}
                       value={draft.value}
                       onChangeText={(value) => edit({ ...draft, value })}
                     />
@@ -1346,7 +1338,7 @@ export default function App() {
                     <TextInput
                       keyboardAppearance="dark"
                       selectionColor={mint}
-                      style={s.input}
+                      style={[s.cardSurface, s.input]}
                       placeholder="Note (optional)"
                       placeholderTextColor={muted}
                       maxLength={80}
@@ -1496,7 +1488,7 @@ const s = StyleSheet.create({
   },
   menuText: { fontSize: 12, color: muted, fontWeight: "600" },
   menuTextActive: { color: "#f8faec", fontWeight: "700" },
-  hero: { alignItems: "center", paddingVertical: 9, gap: 5 },
+  hero: { alignItems: "center", padding: 14, gap: 5 },
   heroAmount: {
     alignSelf: "stretch",
     textAlign: "center",
@@ -1521,14 +1513,7 @@ const s = StyleSheet.create({
     backgroundColor: mint,
     borderRadius: 15,
   },
-  timeline: {
-    borderRadius: 24,
-    padding: 14,
-    backgroundColor: "#181e13c9",
-    borderWidth: 1,
-    borderColor: "#dce3b91c",
-    gap: 3,
-  },
+  timeline: { padding: 14, gap: 3 },
   timelineHeading: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -1561,10 +1546,6 @@ const s = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 9,
     gap: 5,
-    borderRadius: 19,
-    backgroundColor: "#242a19ac",
-    borderWidth: 1,
-    borderColor: "#d6e3b21c",
   },
   summaryValue: {
     color: "#f8faee",
@@ -1733,13 +1714,14 @@ const s = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 26,
   },
-  glass: {
+  cardSurface: {
+    backgroundColor: "#181e13c9",
     borderWidth: 1,
-    borderColor: "#e1e9b626",
-    borderTopColor: "#e1e9b63a",
+    borderColor: "#dce3b91c",
     borderRadius: 24,
-    overflow: "hidden",
   },
+  cardContent: { padding: 19, gap: 14 },
+  searchCard: { paddingHorizontal: 16, paddingVertical: 10 },
   add: {
     position: "absolute",
     right: 21,
@@ -1762,10 +1744,6 @@ const s = StyleSheet.create({
   },
   input: {
     color: "white",
-    backgroundColor: "#202619",
-    borderWidth: 1,
-    borderColor: "#c9d39c38",
-    borderRadius: 18,
     padding: 16,
     fontSize: 18,
   },
