@@ -1,0 +1,105 @@
+name: Budgy Android sync preview
+on:
+  push:
+    branches: [android-sync-preview]
+    paths:
+      - .github/workflows/android-sync-preview.yml
+      - App.js
+      - app.json
+      - package-lock.json
+      - supabase-client.js
+      - reconcile.js
+      - sync-once.js
+permissions: {}
+concurrency:
+  group: budgy-android-sync-preview
+  cancel-in-progress: false
+jobs:
+  android:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile the Android APK
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          CI=1 npx expo prebuild --platform android --no-install
+          chmod +x android/gradlew
+          (cd android && ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a)
+      - name: Sign and verify Android preview
+        env:
+          BUDGY_KEYSTORE: ${{ secrets.BUDGY_ANDROID_KEYSTORE }}
+          BUDGY_STORE_PASS: ${{ secrets.BUDGY_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$BUDGY_KEYSTORE" && test -n "$BUDGY_STORE_PASS"
+          tools_dir=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -printf '%h\n' | sort -V | tail -n 1)
+          test -x "$tools_dir/apksigner" && test -x "$tools_dir/aapt"
+          apk=$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f -print -quit)
+          test -s "$apk"
+          signing=$(mktemp -d)
+          trap 'rm -rf "$signing"' EXIT
+          chmod 700 "$signing"
+          printf '%s' "$BUDGY_KEYSTORE" | base64 --decode > "$signing/key.p12"
+          mkdir -p dist
+          "$tools_dir/zipalign" -f -P 16 4 "$apk" "$signing/aligned.apk"
+          "$tools_dir/apksigner" sign --ks "$signing/key.p12" --ks-type PKCS12 --ks-key-alias budgy \
+            --ks-pass env:BUDGY_STORE_PASS --key-pass env:BUDGY_STORE_PASS \
+            --out dist/Budgy-0.10.13-Android-preview.apk "$signing/aligned.apk"
+          "$tools_dir/apksigner" verify --print-certs dist/Budgy-0.10.13-Android-preview.apk
+          "$tools_dir/aapt" dump badging dist/Budgy-0.10.13-Android-preview.apk > "$signing/badging"
+          package=$(node -p 'require("./app.json").expo.android.package')
+          grep -F "package: name='$package'" "$signing/badging"
+          grep -F "versionName='0.10.13'" "$signing/badging"
+          grep -F "'arm64-v8a'" "$signing/badging"
+          unzip -tq dist/Budgy-0.10.13-Android-preview.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-budgy-android-preview
+          path: dist/*.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+  preview:
+    if: github.event.repository.private == true
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-budgy-android-preview
+          path: dist
+      - name: Publish the Android-only preview in the private repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$(gh repo view "$repo" --json visibility --jq .visibility)" = PRIVATE
+          apk=dist/Budgy-0.10.13-Android-preview.apk
+          test -s "$apk"
+          tag=android-preview-v0.10.13
+          if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release view "$tag" -R "$repo" --json assets --jq '.assets[].name' | grep -Fx "${apk##*/}"
+          else
+            gh release create "$tag" "$apk" -R "$repo" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title 'Budgy Android Preview v0.10.13' \
+              --notes 'Signed ARM64 Android APK. Cloud sync is optional in Settings. This is an Android-only preview; the current iPhone release is unchanged.'
+          fi
