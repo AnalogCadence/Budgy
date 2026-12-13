@@ -136,6 +136,7 @@ function TabIcon({ name, color }) {
 }
 
 const cash = "Cash",
+  bank = "Bank",
   credit = "Credit Card";
 function matchesEntry(row, query, account) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -328,14 +329,15 @@ function TabItem({ name, selected, measured, onSelect }) {
   );
 }
 
-function Button({ title, onPress, active = false, label, style }) {
+function Button({ title, onPress, active = false, label, style, disabled = false }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label || title}
-      accessibilityState={active ? { selected: true } : undefined}
+      accessibilityState={{ selected: active, disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={[s.button, style]}
+      style={[s.button, style, disabled && s.disabled]}
     >
       <GlassSurface radius={26} active={active} />
       <Label color={active ? mint : "#f4f6e9"}>{title}</Label>
@@ -448,13 +450,13 @@ export default function App() {
       sub.remove();
     };
   }, []);
-  async function commit(next, close = true) {
+  async function commit(next, close = true, resume = null) {
     if (busy) return;
     setBusy(true);
     try {
       await Storage.setItem(key, JSON.stringify(next));
       setData(next);
-      if (close) edit(null);
+      if (close) edit(resume);
     } catch {
       Alert.alert("Could not save", "Please try again.");
     } finally {
@@ -478,6 +480,8 @@ export default function App() {
   const incomeDraft = isIncome(draft);
   const eligibleAccounts = incomeDraft ? accounts.filter((a) => a.type !== credit) : accounts;
   const entryLabel = incomeDraft ? "income" : "expense";
+  const selectedAccount = eligibleAccounts.find((a) => a.id === draft?.accountId);
+  const canSaveEntry = !!selectedAccount;
   const week = Array.from({ length: 7 }, (_, i) => shift(day, i - 6));
   const amounts = week.map((d) => total(items(d)));
   const weekTotal = amounts.reduce((sum, amount) => sum + amount, 0);
@@ -545,7 +549,7 @@ export default function App() {
       accounts: draft.id
         ? accounts.map((a) => (a.id === account.id ? account : a))
         : [...accounts, account],
-    });
+    }, true, draft.resume ? { ...draft.resume, accountId: account.id } : null);
   }
   function expenseRow(r, withDate = false) {
     return (
@@ -582,6 +586,7 @@ export default function App() {
     );
   }
   function save() {
+    if (!canSaveEntry) return;
     const amount = parseAmount(draft.value);
     if (!amount)
       return Alert.alert(
@@ -594,7 +599,7 @@ export default function App() {
       kind: incomeDraft ? "income" : "expense",
       category: draft.category,
       note: draft.note.trim(),
-      accountId: eligibleAccounts.some((a) => a.id === draft.accountId) ? draft.accountId : null,
+      accountId: selectedAccount?.id ?? null,
     };
     commit({
       ...data,
@@ -644,7 +649,7 @@ export default function App() {
                     ]}
                   >
                     <View style={s.topMenu}>
-                      {["Overview", "Expenses", "Trends"].map((label) => {
+                      {["Overview", "Expenses", "Income"].map((label) => {
                         const selected = label === homeMenu;
                         return (
                           <Pressable
@@ -654,10 +659,6 @@ export default function App() {
                             accessibilityState={{ selected }}
                             style={[s.menuCell, selected && s.menuCellActive]}
                             onPress={() => {
-                              if (label === "Trends") {
-                                switchTab("Stats");
-                                return;
-                              }
                               setHomeMenu(label);
                               homeScroll.current?.scrollTo({
                                 y: 0,
@@ -676,11 +677,10 @@ export default function App() {
                         );
                       })}
                     </View>
-                    {homeMenu === "Overview" && (
-                      <>
+                    {homeMenu !== "Expenses" && (
                         <View style={s.hero}>
                           <Label color={muted} size={15}>
-                            Daily spending
+                            {homeMenu === "Income" ? "Daily income" : "Daily spending"}
                           </Label>
                           <Text
                             adjustsFontSizeToFit
@@ -688,7 +688,7 @@ export default function App() {
                             numberOfLines={1}
                             style={s.heroAmount}
                           >
-                            {money(total(list))}
+                            {money(total(homeMenu === "Income" ? incomeList : list))}
                           </Text>
                           <View style={s.heroDate}>
                             <Pressable
@@ -721,6 +721,9 @@ export default function App() {
                             </Pressable>
                           </View>
                         </View>
+                    )}
+                    {homeMenu === "Overview" && (
+                      <>
                         <View style={s.timeline}>
                           <View style={s.timelineHeading}>
                             <Label size={13}>Last 7 days</Label>
@@ -796,6 +799,8 @@ export default function App() {
                         </View>
                       </>
                     )}
+                    {homeMenu !== "Income" && (
+                    <>
                     <View style={[s.row, s.expensesHeading]}>
                       <Label size={21}>Expenses</Label>
                       {homeMenu === "Expenses" && !current && (
@@ -819,11 +824,13 @@ export default function App() {
                       )}
                       {list.map((r) => expenseRow(r))}
                     </Glass>
-                    {homeMenu === "Overview" && (
+                    </>
+                    )}
+                    {homeMenu !== "Expenses" && (
                       <>
                         <View style={[s.row, s.expensesHeading]}>
-                          <Label size={21}>Income</Label>
-                          <Label color={mint}>{money(total(incomeList))}</Label>
+                          <Label size={21}>{homeMenu === "Income" ? "Income entries" : "Income"}</Label>
+                          {homeMenu === "Overview" && <Label color={mint}>{money(total(incomeList))}</Label>}
                         </View>
                         <Glass>
                           {incomeList.length === 0
@@ -840,13 +847,15 @@ export default function App() {
                     onPress={() =>
                       edit({
                         day: stamp(day),
-                        kind: "expense",
-                        category: "Food",
+                        kind: homeMenu === "Income" ? "income" : "expense",
+                        category: homeMenu === "Income" ? incomeCategories[0] : categories[0],
                         value: "",
                         note: "",
-                        accountId: byAccount.has(data.defaultAccountId)
-                          ? data.defaultAccountId
-                          : null,
+                        accountId:
+                          byAccount.has(data.defaultAccountId) &&
+                          (homeMenu !== "Income" || byAccount.get(data.defaultAccountId)?.type !== credit)
+                            ? data.defaultAccountId
+                            : null,
                       })
                     }
                   >
@@ -987,7 +996,7 @@ export default function App() {
                     <Glass>
                       <Label size={20}>No accounts yet</Label>
                       <Label color={muted}>
-                        Add cash or a credit card to track its balance.
+                        Add a Cash, Bank, or Credit Card account to track its balance.
                       </Label>
                     </Glass>
                   )}
@@ -1016,7 +1025,7 @@ export default function App() {
                         />
                       </View>
                       <Label color={muted} size={14}>
-                        {a.type === credit ? "Amount owed" : "Cash balance"}
+                        {a.type === credit ? "Amount owed" : a.type === bank ? "Bank balance" : "Cash balance"}
                       </Label>
                       <Label size={29} color={mint}>
                         {data.hideAccountBalances
@@ -1093,7 +1102,7 @@ export default function App() {
           visible={!!draft}
           presentationStyle="pageSheet"
           animationType={motion ? "slide" : "none"}
-          onRequestClose={() => !busy && edit(null)}
+          onRequestClose={() => !busy && edit(draft?.resume ?? null)}
         >
           <KeyboardAvoidingView behavior="padding" style={s.page}>
             <ScrollView
@@ -1114,7 +1123,7 @@ export default function App() {
                           ? `Edit ${entryLabel}`
                           : "Add transaction"}
                 </Label>
-                <Button title="Close" onPress={() => !busy && edit(null)} />
+                <Button title="Close" onPress={() => !busy && edit(draft?.resume ?? null)} />
               </View>
               {draft?.settings ? (
                 <>
@@ -1134,7 +1143,7 @@ export default function App() {
                     <Label>Default expense account</Label>
                     <View style={s.wrap}>
                       <Button
-                        title="None"
+                        title="Choose each time"
                         active={!data.defaultAccountId}
                         onPress={() =>
                           commit({ ...data, defaultAccountId: null }, false)
@@ -1233,7 +1242,7 @@ export default function App() {
                     onChangeText={(name) => edit({ ...draft, name })}
                   />
                   <View style={s.wrap}>
-                    {(draft.lockedType ? [draft.type] : [cash, credit]).map(
+                    {(draft.lockedType ? [draft.type] : [cash, bank, credit]).map(
                       (type) => (
                         <Button
                           key={type}
@@ -1247,7 +1256,9 @@ export default function App() {
                   <Label>
                     {draft.type === credit
                       ? "Starting amount owed"
-                      : "Starting cash balance"}
+                      : draft.type === bank
+                        ? "Starting bank balance"
+                        : "Starting cash balance"}
                   </Label>
                   <TextInput
                     keyboardAppearance="dark"
@@ -1255,6 +1266,8 @@ export default function App() {
                     accessibilityLabel={
                       draft.type === credit
                         ? "Starting amount owed"
+                        : draft.type === bank
+                        ? "Starting bank balance"
                         : "Starting cash balance"
                     }
                     style={s.input}
@@ -1268,7 +1281,7 @@ export default function App() {
                   <Label size={14} color={muted}>
                     {draft.type === credit
                       ? "New expenses add to what you owe."
-                      : "New expenses subtract from this balance."}
+                      : "Income adds to this balance; expenses subtract from it."}
                   </Label>
                   <Button
                     active
@@ -1340,15 +1353,25 @@ export default function App() {
                       value={draft.note}
                       onChangeText={(note) => edit({ ...draft, note })}
                     />
-                    {eligibleAccounts.length > 0 && (
-                      <>
-                        <Label>Account</Label>
+                    <Label>Account</Label>
+                    {!selectedAccount && (
+                      <Label color={muted} size={14}>
+                        {eligibleAccounts.length
+                            ? "Choose an account before saving."
+                            : incomeDraft
+                              ? "Add a Cash or Bank account to record income."
+                              : "Add an account to record this expense."}
+                      </Label>
+                    )}
+                    {eligibleAccounts.length === 0 ? (
+                      <Button
+                        title="Add account"
+                        onPress={() =>
+                          edit({ account: true, type: cash, name: "", value: "0", resume: draft })
+                        }
+                      />
+                    ) : (
                         <View style={s.wrap}>
-                          <Button
-                            title="Unassigned"
-                            active={!draft.accountId}
-                            onPress={() => edit({ ...draft, accountId: null })}
-                          />
                           {eligibleAccounts.map((a) => (
                             <Button
                               key={a.id}
@@ -1360,10 +1383,10 @@ export default function App() {
                             />
                           ))}
                         </View>
-                      </>
                     )}
                     <Button
                       active
+                      disabled={busy || !canSaveEntry}
                       title={busy ? "Saving…" : `Save ${entryLabel}`}
                       onPress={save}
                     />
