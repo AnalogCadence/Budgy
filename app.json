@@ -2,7 +2,7 @@
   "expo": {
     "name": "Budgy",
     "slug": "budgy",
-    "version": "0.10.21",
+    "version": "0.10.22",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "platforms": [
@@ -16,7 +16,7 @@
         "light": "./assets/Budgy-Icon.png",
         "dark": "./assets/Budgy-Icon-Dark.png"
       },
-      "buildNumber": "23",
+      "buildNumber": "24",
       "userInterfaceStyle": "dark"
     },
     "extra": {
@@ -28,7 +28,7 @@
     "backgroundColor": "#0a1018",
     "android": {
       "package": "app.budgy.trackerbc7ff3ad",
-      "versionCode": 23,
+      "versionCode": 24,
       "icon": "./assets/Budgy-Icon.png"
     },
     "plugins": [

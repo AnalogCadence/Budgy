@@ -260,7 +260,7 @@ function FrostedTabSurface({ target }) {
         <BlurView
           testID="tab-bar-blur"
           tint={android || Platform.OS === "web" ? "dark" : "systemThinMaterialDark"}
-          intensity={android ? 55 : 42}
+          intensity={android ? 32 : Platform.OS === "web" ? 20 : 34}
           {...(android ? { blurTarget: target, blurMethod: "dimezisBlurViewSdk31Plus", blurReductionFactor: 3 } : {})}
           style={s.surfaceFill}
         />
@@ -268,7 +268,7 @@ function FrostedTabSurface({ target }) {
         <View style={[s.surfaceFill, s.dockFrostFallback]} />
       )}
       <LinearGradient
-        colors={["#f8f9ff35", "#22222916", "#14141948"]}
+        colors={["#f8f9ff2d", "#ffffff04", "#10101636"]}
         locations={[0, 0.37, 1]}
         style={s.surfaceFill}
       />
@@ -346,7 +346,7 @@ function TabItem({ name, selected, measured, onSelect, labelColor }) {
     return () => jiggle.stopAnimation();
   }, [jiggle, motion]);
 
-  const color = selected ? "#17171a" : "#d0d0d6";
+  const color = selected ? "#ffffff" : "#f1f1f4";
   const iconMotion = motion
     ? {
         transform: [
@@ -385,16 +385,12 @@ function TabItem({ name, selected, measured, onSelect, labelColor }) {
         }
         onSelect(name);
       }}
-      style={s.tab}
+      style={[s.tab, !measured && selected && s.selectedTab]}
     >
       <Animated.View
         testID={`tab-icon-${name}`}
         pointerEvents="none"
-        style={[
-          s.tabIconPlate,
-          iconMotion,
-          !measured && selected && s.selectedTab,
-        ]}
+        style={[s.tabIconPlate, iconMotion]}
       >
         <TabIcon name={name} color={color} />
       </Animated.View>
@@ -1365,9 +1361,7 @@ export default function App() {
                       s.indicator,
                       s.selectedTab,
                       {
-                        width: Math.min(51, cellWidth),
-                        left:
-                          dockInset + (cellWidth - Math.min(51, cellWidth)) / 2,
+                        width: cellWidth,
                         transform: [
                           {
                             translateX: indicator.interpolate({
@@ -1930,7 +1924,7 @@ const s = StyleSheet.create({
     borderColor: "#dbe0ed63",
     borderTopColor: "#f4f4faa1",
     shadowColor: "#000000",
-    shadowOpacity: 0.6,
+    shadowOpacity: 0.32,
     shadowRadius: 17,
     shadowOffset: { width: 0, height: 7 },
   },
@@ -1949,10 +1943,10 @@ const s = StyleSheet.create({
   },
   indicator: {
     position: "absolute",
-    top: dockInset + 6,
-    height: 31,
+    top: dockInset,
+    bottom: dockInset,
     left: dockInset,
-    borderRadius: 18,
+    borderRadius: 28,
   },
   tabIconPlate: {
     width: 51,
@@ -1961,7 +1955,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  selectedTab: { backgroundColor: "#fbfbfd" },
+  selectedTab: { backgroundColor: "#111115b8" },
   tabLabel: { fontSize: 11, fontWeight: "700", textAlign: "center" },
   tabIcon: { width: 24, height: 22 },
   homeRoof: {
