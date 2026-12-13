@@ -970,7 +970,6 @@ export default function App() {
                             </Pressable>
                           </View>
                         </Card>
-                    )}
                     {homeMenu === "Overview" && (
                       <>
                         <Card style={s.timeline}>
